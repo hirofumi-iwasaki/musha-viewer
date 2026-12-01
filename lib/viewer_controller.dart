@@ -168,7 +168,7 @@ class ViewerController extends ChangeNotifier {
   String? get currentPath => _currentPath;
   bool get directoryNeedsPermission => directoryStatus == _directoryAccessError;
   static const _directoryAccessError =
-      'Folder access unavailable. Use Authorize folder to navigate adjacent images.';
+      'Access to this folder is not allowed, so previous and next images are unavailable. Open the image again to be asked again.';
   bool get c2paVisibility =>
       c2paResult != null &&
           c2paResult!['status'] != 'absent' &&
@@ -181,26 +181,14 @@ class ViewerController extends ChangeNotifier {
   bool get canPrevious => _directory?.previous != null;
   bool get canNext => _directory?.next != null;
 
-  Future<void> authorizeDirectory(String path) async {
-    final id = ++_directorySession;
-    final openSession = _session;
-    final directory = await DirectoryNavigation.fromDirectory(
-      path,
-      current: _currentPath,
-    );
-    if (_disposed || id != _directorySession || openSession != _session) return;
-    _directory = directory;
-    directoryStatus = directory.paths.isEmpty
-        ? 'No supported images in this folder.'
-        : null;
-    _previewCache.invalidate();
-    if (directory.index < 0 && directory.paths.isNotEmpty) {
-      directory.select(directory.paths.first);
-      await open(directory.paths.first);
-    } else {
-      notifyListeners();
-      _prefetch();
-    }
+  /// Lists the current image's folder again, after access was granted.
+  Future<void> retryDirectory() async {
+    final path = _currentPath;
+    if (path == null) return;
+    final request = ++_directorySession;
+    final discovery = _discoverDirectory(path, _session, request);
+    _directoryDiscovery = discovery;
+    await discovery;
   }
 
   Future<void> _discoverDirectory(String path, int session, int request) async {

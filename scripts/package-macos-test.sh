@@ -23,6 +23,12 @@ codesign -d --entitlements :- "$app" > "$entitlements" 2>/dev/null
 for entitlement in com.apple.security.app-sandbox com.apple.security.files.user-selected.read-only com.apple.security.files.bookmarks.app-scope com.apple.security.network.client; do
   [[ "$(/usr/libexec/PlistBuddy -c "Print :$entitlement" "$entitlements")" == true ]]
 done
+# Keep the entitlements App Store compatible: no Sandbox temporary exceptions
+# and no read-write file access.
+if grep -Eq 'temporary-exception|files\.[a-z-]+\.read-write' "$entitlements"; then
+  echo "Unexpected temporary-exception or read-write file entitlement" >&2
+  exit 1
+fi
 # Stage the app and its required notices together. ditto preserves bundle
 # permissions and symlinks, which artifact upload's normal ZIP does not.
 staging="dist/macos-test"

@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'directory_navigation.dart';
+import 'folder_access.dart';
 import 'localization.dart';
 
 import 'package:screen_retriever/screen_retriever.dart';
@@ -24,6 +25,7 @@ export 'viewer_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await FolderAccess.restore();
   SettingsStore settings;
   try {
     settings = SettingsStore(await settingsFile());
@@ -279,7 +281,50 @@ class _ViewerScreenState extends State<ViewerScreen> {
 
   Future<String?> _selectDirectory(String? initialDirectory) =>
       widget.directoryPicker?.call(initialDirectory) ??
-      getDirectoryPath(initialDirectory: initialDirectory);
+      FolderAccess.request(
+        initialDirectory,
+        message: tr(context, _folderAccessMessage),
+        prompt: tr(context, 'Allow'),
+      );
+
+  static const _folderAccessMessage =
+      'Allow access to this folder to show previous and next images. '
+      'Choosing a parent folder, such as Pictures, also allows the folders inside it.';
+
+  /// After an explicit open, asks once for the image's folder when it cannot
+  /// be read. Granted folders are remembered, so this does not repeat for the
+  /// same folder or folders inside a granted one.
+  Future<void> _requestFolderIfNeeded(String path, int request) async {
+    final controller = widget.controller;
+    await controller.waitForDirectoryDiscovery();
+    if (!mounted ||
+        request != selection ||
+        controller.currentPath != path ||
+        !controller.directoryNeedsPermission) {
+      return;
+    }
+    final parent = File(path).parent.absolute.path;
+    setState(() => activePickers++);
+    try {
+      final granted = await _selectDirectory(parent);
+      if (granted == null ||
+          !mounted ||
+          request != selection ||
+          controller.currentPath != path ||
+          !folderCovers(granted, parent)) {
+        return;
+      }
+      await controller.retryDirectory();
+    } catch (error) {
+      if (mounted && request == selection && controller.currentPath == path) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(tr(context, 'Could not open folder: $error'))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => activePickers--);
+    }
+  }
 
   void navigate(bool forward) {
     selection++;
@@ -289,31 +334,6 @@ class _ViewerScreenState extends State<ViewerScreen> {
     unawaited(
       forward ? widget.controller.next() : widget.controller.previous(),
     );
-  }
-
-  Future<void> pickFolder() async {
-    final request = ++selection;
-    setState(() => activePickers++);
-    try {
-      final currentPath = widget.controller.currentPath;
-      final path = await _selectDirectory(
-        currentPath == null ? null : File(currentPath).parent.absolute.path,
-      );
-      if (path != null &&
-          mounted &&
-          request == selection &&
-          widget.controller.currentPath == currentPath) {
-        await widget.controller.authorizeDirectory(path);
-      }
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(tr(context, 'Could not open folder: $error'))),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => activePickers--);
-    }
   }
 
   Future<void> actualSize() async {
@@ -378,6 +398,9 @@ class _ViewerScreenState extends State<ViewerScreen> {
       transformation.value = Matrix4.identity();
       await widget.controller.open(item.path);
       await widget.controller.waitForDirectoryDiscovery();
+      if (mounted && request == selection) {
+        unawaited(_requestFolderIfNeeded(item.path, request));
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -418,6 +441,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
       if (file != null && mounted && request == selection) {
         transformation.value = Matrix4.identity();
         unawaited(widget.controller.open(file.path));
+        unawaited(_requestFolderIfNeeded(file.path, request));
       }
     } catch (error) {
       if (mounted) {
@@ -488,11 +512,6 @@ class _ViewerScreenState extends State<ViewerScreen> {
                 tooltip: tr(context, 'Next image'),
                 onPressed: c.canNext ? () => navigate(true) : null,
                 icon: const Icon(Icons.chevron_right),
-              ),
-              TextButton.icon(
-                onPressed: picking ? null : pickFolder,
-                icon: const Icon(Icons.folder),
-                label: Text(tr(context, 'Authorize folder')),
               ),
               TextButton.icon(
                 onPressed: picking ? null : pick,
