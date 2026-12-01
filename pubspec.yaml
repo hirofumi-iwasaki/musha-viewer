@@ -1,11 +1,13 @@
 name: musha_viewer
 description: A read-only image and metadata viewer.
 publish_to: none
-version: 0.1.0+1
+version: 0.2.0+1
 environment:
   sdk: ^3.13.3
 dependencies:
   flutter:
+    sdk: flutter
+  flutter_localizations:
     sdk: flutter
   file_selector: ^1.1.0
   exif: ^3.3.0
