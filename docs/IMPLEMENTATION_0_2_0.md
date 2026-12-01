@@ -10,7 +10,7 @@ Directory navigation uses a snapshot of supported filenames in natural order, wi
 
 ## Validation and remaining work
 
-Development validation: `flutter analyze` reported no issues; `flutter test` passed 31 tests, including C2PA integration, synthetic RAW, cache, and UI tests; `cargo test --locked --manifest-path native/c2pa/Cargo.toml` passed 4 tests. The final Linux Release build succeeded and its window opened under Xvfb.
+Initial development validation (superseded by the dated results below): `flutter analyze` reported no issues; `flutter test` passed 31 tests, including C2PA integration, synthetic RAW, cache, and UI tests; `cargo test --locked --manifest-path native/c2pa/Cargo.toml` passed 4 tests. The final Linux Release build succeeded and its window opened under Xvfb.
 
 Synthetic fixtures cannot represent all camera layouts, metadata, color profiles, or compression choices. The user reported successful display of particular Leica M11-D and Nikon Z8 files and online C2PA verification of the Leica DNG; broader real-file compatibility and NEF compression settings require further testing. macOS build and execution, Sandbox folder selection and drag-and-drop, physical keyboard and trackpad behavior, and color/orientation comparisons with Finder require validation on a physical Mac. Linux development results do not establish macOS release behavior. See [the 0.2.0 plan](PLAN_0_2_0.md) and [the release checklist](RELEASE_0_2_0.md).
 
@@ -24,7 +24,7 @@ DNGの検証は表示プレビューとは独立して元ファイルのバイ�
 
 ## 検証と残課題
 
-開発環境での検証では、`flutter analyze`は問題なし、`flutter test`はC2PA統合・合成RAW・キャッシュ・UIのテストを含む31件すべてが成功し、`cargo test --locked --manifest-path native/c2pa/Cargo.toml`は4件すべてが成功しました。最終コードのLinux Releaseビルドが成功し、Xvfb上でウィンドウの表示を確認しました。
+初期の開発環境での検証（以降の日付付きの結果が最新）では、`flutter analyze`は問題なし、`flutter test`はC2PA統合・合成RAW・キャッシュ・UIのテストを含む31件すべてが成功し、`cargo test --locked --manifest-path native/c2pa/Cargo.toml`は4件すべてが成功しました。最終コードのLinux Releaseビルドが成功し、Xvfb上でウィンドウの表示を確認しました。
 
 合成フィクスチャはすべてのカメラの構造、メタデータ、カラープロファイル、圧縮方式を再現できません。ユーザーから特定の Leica M11-D と Nikon Z8 のファイルの表示成功と、Leica DNG のオンライン C2PA 検証成功が報告されています。より広い実ファイルの互換性や NEF 圧縮設定には追加の確認が必要です。macOSでのビルド・実行、Sandboxのフォルダー選択とドラッグ＆ドロップ、物理キーボードとトラックパッド、Finderとの色・向きの比較は実機確認が必要です。Linuxでの開発検証はmacOSでのリリース動作を保証しません。[0.2.0計画](PLAN_0_2_0.md)と[リリース確認リスト](RELEASE_0_2_0.md)を参照してください。
 
@@ -74,12 +74,12 @@ A locally patched, vendored c2pa-rs 0.91.10 validates the live response signatur
 
 ローカルで修正し同梱した c2pa-rs 0.91.10 は、ライブ応答の署名、CertID、EKU を検証し、応答者が実際の署名者証明書の発行者に直接認可され、同梱の Leica 公式 C2PA ルートへ連鎖し、応答が現在有効な期間内であることを要求します。確定した Leica のライブ失効結果には、情報マーカー `org.musha.liveOcsp.good` または `org.musha.liveOcsp.revoked` が出力されます。オンライン確認の完了には、リーフ証明書の確定したライブ OCSP 結果と、必要なすべての非ルート発行者の確認結果が Good であることが必要です。AIA がない場合、発行者の応答が失敗または不明な場合、チェーンが途中で切れている場合は、リーフが Good でも確認は不完全です。マーカーがない場合、Leica のライブ失効状態は確認できません。要求の成功は試行したリソースに限られます。一般の C2PA 信頼リストは設定されず、`verify_trust=false` で、同梱 Leica ルートは Leica OCSP 応答者チェーンの認可にのみ使います。ライブ確認が成功しても全体の信頼状態は不明です。
 
-On 2026-11-04, `flutter analyze` passed and all 57 Flutter tests passed after building the production native library, including four FFI integration checks. All 11 native tests, the locked production Cargo check and the release build passed. Licenses were collected for 383 Rust dependencies, with none missing. The live online result for an actual M11-D file and the macOS build remain to be tested.
+On 2026-11-04, `flutter analyze` passed and all 57 Flutter tests passed after building the production native library, including four FFI integration checks. All 11 native tests, the locked production Cargo check and the release build passed. Licenses were collected for 383 Rust dependencies, with none missing. The live online result for an actual M11-D file was later confirmed on a physical Mac, as recorded above, and the macOS CI build, tests and ZIP packaging succeeded at commit 1383f6d (Actions run 41925772908).
 
-2026-11-04 に `flutter analyze` が成功し、本番用ネイティブライブラリのビルド後、FFI 統合確認4件を含む Flutter テスト57件すべてが成功しました。ネイティブテスト11件、ロック済みの本番 Cargo チェック、リリースビルドも成功しました。Rust 依存関係383件のライセンスを収集し、欠落はありませんでした。実際の M11-D ファイルのライブオンライン結果と macOS ビルドは今後の検証が必要です。
+2026-11-04 に `flutter analyze` が成功し、本番用ネイティブライブラリのビルド後、FFI 統合確認4件を含む Flutter テスト57件すべてが成功しました。ネイティブテスト11件、ロック済みの本番 Cargo チェック、リリースビルドも成功しました。Rust 依存関係383件のライセンスを収集し、欠落はありませんでした。実際の M11-D ファイルのライブオンライン結果はその後 Mac 実機で確認され（上記）、コミット 1383f6d で macOS CI ビルド・テスト・ZIP 作成も成功しました（Actions 実行 41925772908）。
 
 ## Folder access test run / フォルダーアクセスの試験
 
-On 2026-12-01, after replacing the Authorize folder button with the automatic, remembered folder grant, `flutter analyze` reported no issues and `flutter test` passed 63 tests (4 skipped) on Linux x86-64 with Flutter 3.47.4 outside the viewer container. The native macOS bookmark code was not compiled or run there; it requires the macOS CI build and Mac device testing.
+On 2026-12-01, after replacing the Authorize folder button with the automatic, remembered folder grant, `flutter analyze` reported no issues and `flutter test` passed 63 tests (4 skipped) on Linux x86-64 with Flutter 3.47.4 outside the viewer container. The native macOS bookmark code was not compiled or run there; it requires the macOS CI build and Mac device testing. On a physical Mac, `flutter build macos --release` succeeded, `flutter analyze` reported no issues, `flutter test` passed 67 tests, and the entitlements contained no temporary exception. The automatic grant prompt, bookmark persistence across restarts and parent-folder coverage still require manual device checks.
 
-2026-12-01 に「フォルダーを許可」ボタンを自動表示・記憶型のフォルダー許可へ置き換えた後、viewer コンテナー外の Linux x86-64（Flutter 3.47.4）で `flutter analyze` は問題なし、`flutter test` は63件成功（4件スキップ）でした。macOS ネイティブのブックマーク処理はここではコンパイル・実行しておらず、macOS CI ビルドと Mac 実機での確認が必要です。
+2026-12-01 に「フォルダーを許可」ボタンを自動表示・記憶型のフォルダー許可へ置き換えた後、viewer コンテナー外の Linux x86-64（Flutter 3.47.4）で `flutter analyze` は問題なし、`flutter test` は63件成功（4件スキップ）でした。macOS ネイティブのブックマーク処理はここではコンパイル・実行しておらず、macOS CI ビルドと Mac 実機での確認が必要です。Mac 実機では `flutter build macos --release` が成功し、`flutter analyze` は問題なし、`flutter test` は67件成功し、エンタイトルメントに temporary-exception はありませんでした。許可画面の自動表示、再起動後のブックマーク保持、上位フォルダー許可の適用は実機での手動確認が残っています。
