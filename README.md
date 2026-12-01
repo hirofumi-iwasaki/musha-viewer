@@ -44,7 +44,7 @@ flutter run -d macos
 flutter build macos --release
 ```
 
-The macOS runner enables App Sandbox and user-selected read-only access. `org.musha.mushaViewer` is a provisional bundle identifier; configure an appropriate identifier and signing before distribution. macOS build, sandbox selection and drag/drop, release execution, signing, notarization, and App Store distribution require verification on a Mac; follow the [release and device checklist](docs/RELEASE_0_2_0.md). The Linux runner is for development and does not establish release support.
+The macOS runner enables App Sandbox and user-selected read-only access. To show previous and next images, the app asks once for an image's folder when the Sandbox denies it and remembers the grant as a read-only security-scoped bookmark; granting a parent folder covers the folders inside it. `org.musha.mushaViewer` is a provisional bundle identifier; configure an appropriate identifier and signing before distribution. macOS build, sandbox selection and drag/drop, release execution, signing, notarization, and App Store distribution require verification on a Mac; follow the [release and device checklist](docs/RELEASE_0_2_0.md). The Linux runner is for development and does not establish release support.
 
 ## 日本語
 
@@ -78,7 +78,7 @@ Apple Silicon向けテストビルドの取得方法は[macOSテスト成果物]
 
 管理ワークスペースでの分離したLinux開発環境は[ビューアー開発環境](docs/CLOUD_ENVIRONMENT.md)を参照してください。
 
-ビルド前に[C2PAビルド手順](docs/C2PA_BUILD.md)に従ってネイティブエンジンを準備し、上記のFlutterコマンドを実行してください。macOSのビルド、Sandbox内でのファイル選択・ドロップ、Release起動、署名、公証、App Store配布は[リリース・実機確認リスト](docs/RELEASE_0_2_0.md)に沿った検証が必要です。Linuxランナーは開発用です。
+ビルド前に[C2PAビルド手順](docs/C2PA_BUILD.md)に従ってネイティブエンジンを準備し、上記のFlutterコマンドを実行してください。macOS版はApp Sandboxを有効にしています。前後の画像を表示するため、Sandboxで拒否されたフォルダーは一度だけ許可を求め、読み取り専用のsecurity-scoped bookmarkとして記憶します。上位フォルダーを許可すると配下のフォルダーにも適用されます。macOSのビルド、Sandbox内でのファイル選択・ドロップ、Release起動、署名、公証、App Store配布は[リリース・実機確認リスト](docs/RELEASE_0_2_0.md)に沿った検証が必要です。Linuxランナーは開発用です。
 
 ## Design / 設計文書
 

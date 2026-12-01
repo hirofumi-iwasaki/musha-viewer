@@ -72,32 +72,31 @@ void main() {
     }
   });
 
-  test(
-    'explicit folder authorization replaces the discovered folder',
-    () async {
-      final root = await Directory.systemTemp.createTemp(
-        'controller_authorize',
+  test('retrying after a folder grant lists the current folder', () async {
+    final root = await Directory.systemTemp.createTemp('controller_retry');
+    final controller = ViewerController(_Service());
+    try {
+      final folder = '${root.path}/granted';
+      await controller.open('$folder/2.jpg');
+      await controller.waitForDirectoryDiscovery().timeout(
+        const Duration(seconds: 5),
       );
-      final controller = ViewerController(_Service());
-      try {
-        final first = await Directory('${root.path}/first').create();
-        final second = await Directory('${root.path}/second').create();
-        await File('${first.path}/a.jpg').writeAsBytes([]);
-        await File('${second.path}/2.jpg').writeAsBytes([]);
-        await File('${second.path}/10.jpg').writeAsBytes([]);
-        await controller.open('${first.path}/a.jpg');
-        await controller.authorizeDirectory(second.path);
-        expect(controller.name, '2.jpg');
-        expect(controller.imageCount, 2);
-        expect(controller.currentIndex, 0);
-        await controller.next();
-        expect(controller.name, '10.jpg');
-      } finally {
-        controller.dispose();
-        await root.delete(recursive: true);
-      }
-    },
-  );
+      expect(controller.directoryNeedsPermission, isTrue);
+      expect(controller.canNext, isFalse);
+      await Directory(folder).create();
+      await File('$folder/2.jpg').writeAsBytes([]);
+      await File('$folder/10.jpg').writeAsBytes([]);
+      await controller.retryDirectory();
+      expect(controller.directoryNeedsPermission, isFalse);
+      expect(controller.imageCount, 2);
+      expect(controller.currentIndex, 0);
+      await controller.next();
+      expect(controller.name, '10.jpg');
+    } finally {
+      controller.dispose();
+      await root.delete(recursive: true);
+    }
+  });
   test(
     'folder discovery waiter completes after failure and a later open',
     () async {

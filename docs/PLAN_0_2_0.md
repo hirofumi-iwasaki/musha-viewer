@@ -7,7 +7,7 @@ Implement DNG/NEF viewing, Leica Content Credentials verification against the or
 Scope:
 - Bounded DNG/NEF embedded-preview extraction, clear preview provenance and dimensions, and graceful missing/invalid-preview errors.
 - Evaluate c2pa-rs DNG support and verify original DNG bytes independently of extracted previews. Record unsupported cases and unknown trust honestly.
-- Previous/next with physical arrow keys and horizontal trackpad/touch swipes, natural filename order, no recursion or wraparound, and explicit folder authorization when macOS Sandbox requires it.
+- Previous/next with physical arrow keys and horizontal trackpad/touch swipes, natural filename order, no recursion or wraparound, and, when macOS Sandbox requires it, an automatic one-time folder grant remembered across launches (changed on 2026-12-01 from a manual button).
 - Fit and 100% zoom, with zoom/pan gestures separated from navigation.
 - EXIF orientation and ICC handling; document measured behavior and remaining Finder comparisons.
 - Bounded adjacent-preview prefetch/cache and stale-result protection during rapid navigation.
@@ -23,7 +23,7 @@ DNG・NEF表示、元のDNGに対するLeica Content Credentials検証、同一�
 対象：
 - 上限を設けたDNG・NEF埋め込みプレビュー抽出、プレビューの由来・寸法表示、未収録・破損時の適切なエラー。
 - c2pa-rsのDNG対応を調べ、抽出プレビューとは独立して元DNGを検証。未対応と信頼不明を正確に記録。
-- 物理左右キーとトラックパッド／タッチの左右スワイプによる前後移動。ファイル名の自然順、再帰なし、末尾で停止。macOS Sandboxで必要な場合は明示的なフォルダー許可を取得。
+- 物理左右キーとトラックパッド／タッチの左右スワイプによる前後移動。ファイル名の自然順、再帰なし、末尾で停止。macOS Sandboxで必要な場合は、フォルダー許可を自動で一度だけ求め、再起動後も記憶する（2026-12-01 に手動ボタンから変更）。
 - 画面に合わせる表示と100%表示。拡大・パンと画像移動の競合を防止。
 - EXIF回転とICCの扱いを確認し、実測結果とFinder比較の残課題を記録。
 - 隣接画像の先読みと容量制限付きキャッシュ、高速移動時の古い結果の破棄。

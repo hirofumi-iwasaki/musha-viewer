@@ -17,7 +17,9 @@ String tr(BuildContext context, String text) {
     'Images': '画像',
     'Previous image': '前の画像',
     'Next image': '次の画像',
-    'Authorize folder': 'フォルダーを許可',
+    'Allow': '許可',
+    'Allow access to this folder to show previous and next images. Choosing a parent folder, such as Pictures, also allows the folders inside it.':
+        'このフォルダーの前後の画像を表示するため、アクセスを許可してください。「ピクチャ」など上位のフォルダーを選ぶと、その中のフォルダーもまとめて許可されます。',
     'Open image': '画像を開く',
     'Toggle inspector': 'インスペクターの表示切替',
     'Appearance': '外観',
@@ -54,9 +56,8 @@ String tr(BuildContext context, String text) {
         '証明書の失効確認に成功しました。全体の信頼性は不明です',
     'Requested network resources retrieved; trust and revocation remain unconfirmed':
         'ネットワークリソースを取得しました。信頼性と失効状態は未確認です',
-    'No supported images in this folder.': 'このフォルダーに対応画像はありません。',
-    'Folder access unavailable. Use Authorize folder to navigate adjacent images.':
-        'フォルダーにアクセスできません。前後の画像を見るにはフォルダーを許可してください。',
+    'Access to this folder is not allowed, so previous and next images are unavailable. Open the image again to be asked again.':
+        'フォルダーへのアクセスが許可されていないため、前後の画像は表示できません。画像を開き直すと再度確認します。',
     'Drop one image file; folders and multiple files are not supported.':
         '画像ファイルを1つドロップしてください。フォルダーや複数ファイルには対応していません。',
     'Settings version is unsupported; the original file will be preserved.':
