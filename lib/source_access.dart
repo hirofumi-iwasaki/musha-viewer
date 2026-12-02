@@ -89,7 +89,15 @@ class LocalSourceAccess extends SourceAccess {
   String displayName(String id) => basename(id);
 
   @override
-  String? parentOf(String id) => File(id).parent.absolute.path;
+  String? parentOf(String id) {
+    final parent = File(id).parent;
+    // Root-relative paths ("/photos" on Windows) are kept as they are;
+    // absolute() would prepend the working directory to them.
+    if (parent.isAbsolute || id.startsWith('/') || id.startsWith(r'\')) {
+      return parent.path;
+    }
+    return parent.absolute.path;
+  }
 
   @override
   Future<SourceStat> stat(String id) async {
@@ -122,7 +130,10 @@ class LocalSourceAccess extends SourceAccess {
       File(id).parent.path,
     ).list(followLinks: false)) {
       if (entity is File && isSupportedImagePath(entity.path)) {
-        entries.add(SourceEntry(entity.path, basename(entity.path)));
+        // The opened file keeps its own spelling so it is found in the list
+        // even when separators or letter case differ (Windows).
+        final path = samePath(entity.path, id) ? id : entity.path;
+        entries.add(SourceEntry(path, basename(entity.path)));
       }
     }
     return entries;
@@ -154,4 +165,14 @@ class _FileRangeReader implements RangeReader {
 
   @override
   Future<void> close() => file.close();
+}
+
+/// Whether [a] and [b] name the same local path, ignoring the separator
+/// style and, on Windows, letter case.
+bool samePath(String a, String b, {bool? windows}) {
+  if (a == b) return true;
+  final isWindows = windows ?? Platform.isWindows;
+  if (!isWindows) return false;
+  String normalize(String path) => path.replaceAll('/', r'\').toLowerCase();
+  return normalize(a) == normalize(b);
 }
