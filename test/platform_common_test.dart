@@ -148,4 +148,17 @@ void main() {
       await dir.delete(recursive: true);
     }
   });
+
+  test('samePath ignores separators and case only on Windows', () {
+    expect(
+      samePath(r'C:\Photos\a.jpg', 'c:/photos/A.JPG', windows: true),
+      isTrue,
+    );
+    expect(
+      samePath(r'C:\Photos\a.jpg', r'C:\Photos\b.jpg', windows: true),
+      isFalse,
+    );
+    expect(samePath('/photos/a.jpg', '/Photos/a.jpg', windows: false), isFalse);
+    expect(samePath('/photos/a.jpg', '/photos/a.jpg', windows: false), isTrue);
+  });
 }
