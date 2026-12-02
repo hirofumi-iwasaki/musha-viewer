@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import 'c2pa.dart';
 import 'directory_navigation.dart';
+import 'native_preview.dart';
 import 'raw_preview.dart';
 import 'source_access.dart';
 
@@ -58,31 +59,43 @@ class ViewerService {
 
   Future<RawPreview> rawPreview(String path) => extractRawPreview(path);
 
-  /// Decode the first flattened image with the platform decoder (ImageIO on
-  /// Apple platforms; other platforms register their own handler). Returns
-  /// null when the format is not routed here or no decoder is available.
-  /// Original bytes remain the input to metadata and verification.
+  /// Decode the first flattened image of TIFF, PSD and EPS (embedded TIFF).
+  /// Apple platforms use ImageIO. Elsewhere TIFF goes to the platform decoder
+  /// when one is registered (WIC, GdkPixbuf), and PSD, or TIFF without a
+  /// platform decoder, goes to the bundled Rust decoder. Returns null when
+  /// the format is not routed here. Original bytes remain the input to
+  /// metadata and verification.
   Future<Uint8List?> platformPreview(Uint8List bytes, String path) async {
-    if (!RegExp(
-      r'\.(tiff?|psd|eps)$',
-      caseSensitive: false,
-    ).hasMatch(previewName(path))) {
+    final name = previewName(path);
+    if (!RegExp(r'\.(tiff?|psd|eps)$', caseSensitive: false).hasMatch(name)) {
       return null;
     }
-    final input =
-        RegExp(r'\.eps$', caseSensitive: false).hasMatch(previewName(path))
+    final isPsd = RegExp(r'\.psd$', caseSensitive: false).hasMatch(name);
+    final input = RegExp(r'\.eps$', caseSensitive: false).hasMatch(name)
         ? extractEpsTiffPreview(bytes)
         : bytes;
-    final Uint8List? output;
-    try {
-      output = await const MethodChannel('musha_viewer/image_preview')
-          .invokeMethod<Uint8List>('decode', input);
-    } on MissingPluginException {
-      return null;
+    final apple = Platform.isMacOS || Platform.isIOS;
+    if (apple || !isPsd) {
+      try {
+        final output = await const MethodChannel('musha_viewer/image_preview')
+            .invokeMethod<Uint8List>('decode', input);
+        if (output != null) return output;
+        if (apple) throw const FormatException('No platform preview returned');
+      } on MissingPluginException {
+        if (apple) return null;
+      } catch (_) {
+        if (apple) rethrow;
+      }
     }
-    return output ??
-        (throw const FormatException('No platform preview returned'));
+    return nativePreview(
+      input,
+      isPsd ? NativePreviewKind.psd : NativePreviewKind.tiff,
+    );
   }
+
+  /// The bundled Rust decoder; overridable in tests.
+  Future<Uint8List> nativePreview(Uint8List bytes, NativePreviewKind kind) =>
+      decodeNativePreview(bytes, kind);
 
   /// The file name used to choose a decoder.
   String previewName(String path) => SourceAccess.forId(path).displayName(path);
