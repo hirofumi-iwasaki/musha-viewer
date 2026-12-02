@@ -175,14 +175,14 @@ macOS と同じ Flutter 3.47.4・Rust 1.99.1 に固定します。
 
 ## 8. 配布形式
 
-**決定（2026-12-02）**: 最初の配布は段階 1（Windows は zip、Ubuntu は deb と tar.gz を GitHub Release に添付）とし、Microsoft Store・Snap Store は後回しにする。
+**決定（2026-12-02）**: v0.3.0 は段階 1（Windows は zip、Ubuntu は deb と tar.gz を GitHub Release に添付）で、ストア配布はしない。v0.4.0 で段階 2（Microsoft Store・Snap Store）に対応する。全 OS のリリース方針は [PLATFORM_RELEASE_PLAN.md](PLATFORM_RELEASE_PLAN.md) を参照。
 
 macOS が App Store 前提であることを踏まえ、段階を分けます。
 
 | 段階 | Windows | Ubuntu |
 | --- | --- | --- |
-| 1（最初の配布。決定済み） | GitHub Release に zip（展開して実行）。未署名だと SmartScreen の警告が出る | GitHub Release に tar.gz と deb |
-| 2 | Microsoft Store（MSIX、full trust）。ストア側で署名されるため SmartScreen 警告なし。`msix` パッケージで生成 | Snap Store（strict confinement）。§3.3 のポータル対応が前提 |
+| 1（v0.3.0） | GitHub Release に zip（展開して実行）。未署名だと SmartScreen の警告が出る | GitHub Release に tar.gz と deb |
+| 2（v0.4.0） | Microsoft Store（MSIX、full trust）。ストア側で署名されるため SmartScreen 警告なし。`msix` パッケージで生成 | Snap Store（strict confinement）。§3.3 のポータル対応が前提 |
 | 任意 | Azure Trusted Signing 等でのコード署名（zip/MSIX のサイドロード用） | Flathub |
 
 - 段階 1 はファイルアクセスの制約がなく、§3 の追加実装がほぼ不要なので最初に向いています。
@@ -225,7 +225,7 @@ macOS が App Store 前提であることを踏まえ、段階を分けます。
 | C. Linux の仕上げ | GdkPixbuf デコード、Wayland 時の位置処理、deb/tar の作成スクリプト | `linux/runner/`, `lib/main.dart`, `scripts/` |
 | D. PSD | Rust の PSD デコーダー追加 | `native/` |
 | E. CI・配布 | ワークフロー追加、アセット名、告知の更新、README の対応 OS 表 | `.github/workflows/`, `THIRD_PARTY_NOTICES.md`, `README.md` |
-| F. ストア配布（任意） | MSIX、Snap とポータル対応 | `pubspec.yaml`（msix 設定）, `snap/`, `lib/folder_access.dart` |
+| F. ストア配布（v0.4.0） | MSIX、Snap とポータル対応 | `pubspec.yaml`（msix 設定）, `snap/`, `lib/folder_access.dart` |
 
 A〜C は互いに独立して進められます。macOS 版の動作は段階 A のリファクタリングで変えないことを、既存テストと macOS CI で確認します。
 
@@ -233,11 +233,11 @@ A〜C は互いに独立して進められます。macOS 版の動作は段階 A
 
 ### 決定事項（2026-12-02）
 
-- **配布形式**（§8）: 段階 1 から始める。Windows は zip、Ubuntu は deb と tar.gz。Microsoft Store・Snap Store は後回し。
+- **配布形式**（§8）: v0.3.0 は Windows が zip、Ubuntu が deb と tar.gz。v0.4.0 で Microsoft Store・Snap Store に対応する。
 - **PSD の扱い**（§4）: Windows・Linux とも Rust で統合画像を読んで表示する（macOS と同機能）。
 
 ### 未決事項
 
-1. **アプリ ID・表示名の統一**: Linux の `org.musha.musha_viewer` と macOS の `org.musha.mushaViewer` を揃えるか。ストア配布前に決める必要がある。
+1. **アプリ ID・表示名の統一**: Linux の `org.musha.musha_viewer` と macOS の `org.musha.mushaViewer` を揃えるか。v0.4.0 のストア配布前に決める必要がある（iOS/Android も含めた検討は [DESIGN_MOBILE.md](DESIGN_MOBILE.md) §8）。
 2. **コード署名**: Windows の zip 配布で署名するか（費用が発生する）。
 3. **GitHub の Ubuntu 26.04 ランナー**の提供状況（なければコンテナーでビルド）。

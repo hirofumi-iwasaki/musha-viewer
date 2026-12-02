@@ -1,6 +1,6 @@
 # Platform expansion assessment / プラットフォーム拡張の検討
 
-Windows 11 / Ubuntu 26.04 の具体的な設計は [DESIGN_WINDOWS_LINUX.md](DESIGN_WINDOWS_LINUX.md) を参照してください。
+具体的な設計は [Windows 11 / Ubuntu 26.04](DESIGN_WINDOWS_LINUX.md)、[iOS/iPadOS・Android](DESIGN_MOBILE.md)、リリース方針は [PLATFORM_RELEASE_PLAN.md](PLATFORM_RELEASE_PLAN.md) を参照してください。
 
 ## English
 
