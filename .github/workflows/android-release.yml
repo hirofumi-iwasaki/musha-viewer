@@ -1,0 +1,110 @@
+name: Android release asset
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag (for retry)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  android:
+    name: Android arm64 release APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Validate published release and version
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTAG'
+          import os, re, sys
+          tag = os.environ['RELEASE_TAG']
+          match = re.fullmatch(r'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?', tag)
+          if not match or (match.group(4) and any(p.isdigit() and len(p) > 1 and p.startswith('0') for p in match.group(4).split('.'))):
+              sys.exit('Expected a valid vMAJOR.MINOR.PATCH tag, optionally with a prerelease suffix')
+          version = tuple(map(int, match.group(1, 2, 3)))
+          if version < (0, 3, 0) or (version == (0, 3, 0) and match.group(4)):
+              sys.exit('Android release assets start at v0.3.0')
+          PYTAG
+          gh release view "$RELEASE_TAG" --json tagName,isDraft --jq '.tagName, .isDraft' > release-check.txt
+          test "$(sed -n '1p' release-check.txt)" = "$RELEASE_TAG"
+          test "$(sed -n '2p' release-check.txt)" = false
+          printf 'tag=%s\n' "$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.4'
+          channel: stable
+          cache: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1'
+          targets: aarch64-linux-android,x86_64-linux-android
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Analyze and test
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze
+          cargo test --locked --manifest-path native/c2pa/Cargo.toml
+          flutter test
+      - name: Prepare release signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "Release signing secrets are not configured; refusing to publish a debug-signed APK." >&2
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+          } > android/key.properties
+      - name: Select NDK
+        # ANDROID_NDK_LATEST_HOME is a runner variable, not part of the env context.
+        run: echo "ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_ROOT}" >> "$GITHUB_ENV"
+      - name: Build
+        run: flutter build apk --release --split-per-abi --target-platform android-arm64
+      - name: Check and name APK
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/musha-viewer-android-arm64.apk
+          scripts/check-android-apk.sh dist/musha-viewer-android-arm64.apk
+          rm -f android/key.properties "$RUNNER_TEMP/release.jks"
+      - name: Attach asset to published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: gh release upload "$RELEASE_TAG" dist/musha-viewer-android-arm64.apk --clobber
