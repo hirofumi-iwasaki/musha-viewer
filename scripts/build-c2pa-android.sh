@@ -16,6 +16,9 @@ for abi in $abis; do
 done
 # Google Play requires 16 KB page alignment for native libraries.
 export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-z,max-page-size=16384"
+# cargo-ndk reads the crate's metadata from the working directory, whatever
+# --manifest-path says, so run it from the crate.
+cd "$repo_dir/native/c2pa"
 "$CARGO" ndk --platform "$ANDROID_PLATFORM" "$@" \
   -o "$repo_dir/native/c2pa/target/android/jniLibs" \
   build --locked --release --lib \
