@@ -1,5 +1,7 @@
 # Platform expansion assessment / プラットフォーム拡張の検討
 
+Windows 11 / Ubuntu 26.04 の具体的な設計は [DESIGN_WINDOWS_LINUX.md](DESIGN_WINDOWS_LINUX.md) を参照してください。
+
 ## English
 
 ### Basis and limits
