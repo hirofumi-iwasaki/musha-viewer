@@ -103,8 +103,7 @@ macOS では `musha_viewer/image_preview` チャネルの `decode` が ImageIO �
 
 - WIC: `IWICImagingFactory` → `CreateDecoderFromStream`（メモリーストリーム）→ 先頭フレーム → `IWICBitmapScaler` で縮小 → EXIF の向きは `System.Photo.Orientation` を読んで回転 → PNG エンコーダーで出力。処理は専用スレッドで行い、結果は UI スレッドで返す（macOS の `DispatchQueue` と同じ構造）。
 - GdkPixbuf: `GdkPixbufLoader` にバイト列を書き込み、`gdk_pixbuf_apply_embedded_orientation` → `gdk_pixbuf_scale_simple` → `gdk_pixbuf_save_to_buffer("png")`。`GTask` でワーカースレッドに出す。
-- PSD: Rust の `psd` クレート等で「統合画像（Image Data セクション）」のみを読む案。レイヤー合成はしない（ImageIO も統合画像を使う）。クレートの選定・ライセンス・不正ファイルへの耐性を実装前に確認し、`collect-native-licenses.py` の対象に加える。C2PA と同じ `cdylib` に関数を足すか別ライブラリにするかは、ビルドを 1 本にできる前者を推奨。
-  - 代替案: PSD は Windows・Linux では「表示非対応」とし、プレビューの代わりにメタデータと C2PA だけを出す。実装量は減るが「macOS と同機能」ではなくなる。
+- PSD（**決定 2026-12-02: Rust で対応**）: Rust の `psd` クレート等で「統合画像（Image Data セクション）」のみを読む。レイヤー合成はしない（ImageIO も統合画像を使う）。クレートの選定・ライセンス・不正ファイルへの耐性を実装前に確認し、`collect-native-licenses.py` の対象に加える。C2PA と同じ `cdylib` に関数を足すか別ライブラリにするかは、ビルドを 1 本にできる前者を推奨。
 - HEIC/HEIF は macOS でも Flutter 標準デコーダー任せで表示を保証していないため、Windows・Linux でも同じ扱い（保証なし）にします。WIC（Microsoft の HEIF 拡張）や libheif での対応は将来の拡張候補とし、この設計の範囲外とします。
 
 ## 5. C2PA ネイティブライブラリ
@@ -176,11 +175,13 @@ macOS と同じ Flutter 3.47.4・Rust 1.99.1 に固定します。
 
 ## 8. 配布形式
 
+**決定（2026-12-02）**: 最初の配布は段階 1（Windows は zip、Ubuntu は deb と tar.gz を GitHub Release に添付）とし、Microsoft Store・Snap Store は後回しにする。
+
 macOS が App Store 前提であることを踏まえ、段階を分けます。
 
 | 段階 | Windows | Ubuntu |
 | --- | --- | --- |
-| 1（推奨の最初の配布） | GitHub Release に zip（展開して実行）。未署名だと SmartScreen の警告が出る | GitHub Release に tar.gz と deb |
+| 1（最初の配布。決定済み） | GitHub Release に zip（展開して実行）。未署名だと SmartScreen の警告が出る | GitHub Release に tar.gz と deb |
 | 2 | Microsoft Store（MSIX、full trust）。ストア側で署名されるため SmartScreen 警告なし。`msix` パッケージで生成 | Snap Store（strict confinement）。§3.3 のポータル対応が前提 |
 | 任意 | Azure Trusted Signing 等でのコード署名（zip/MSIX のサイドロード用） | Flathub |
 
@@ -222,16 +223,21 @@ macOS が App Store 前提であることを踏まえ、段階を分けます。
 | A. 共通部の整理 | `FolderAccessBackend` の分離、C2PA パス関数、パス処理の修正、テストの `/tmp` 除去 | `lib/folder_access.dart`, `lib/c2pa.dart`, `lib/viewer_controller.dart`, `test/` |
 | B. Windows ランナー | `windows/` 生成、C2PA DLL のビルド組み込み、WIC デコード、OneDrive 判定 | `windows/`, `pubspec.lock`, `.metadata` |
 | C. Linux の仕上げ | GdkPixbuf デコード、Wayland 時の位置処理、deb/tar の作成スクリプト | `linux/runner/`, `lib/main.dart`, `scripts/` |
-| D. PSD | Rust の PSD デコーダー追加（または非対応の決定） | `native/` |
+| D. PSD | Rust の PSD デコーダー追加 | `native/` |
 | E. CI・配布 | ワークフロー追加、アセット名、告知の更新、README の対応 OS 表 | `.github/workflows/`, `THIRD_PARTY_NOTICES.md`, `README.md` |
 | F. ストア配布（任意） | MSIX、Snap とポータル対応 | `pubspec.yaml`（msix 設定）, `snap/`, `lib/folder_access.dart` |
 
 A〜C は互いに独立して進められます。macOS 版の動作は段階 A のリファクタリングで変えないことを、既存テストと macOS CI で確認します。
 
-## 12. 未決事項
+## 12. 決定事項と未決事項
 
-1. **配布形式**（§8）: 段階 1（zip / deb・tar.gz）から始めるか、最初からストア配布を目指すか。推奨は段階 1 から。
-2. **PSD の扱い**（§4）: Rust で対応するか、Windows・Linux では非対応にするか。推奨は Rust で対応（macOS と同機能のため）。
-3. **アプリ ID・表示名の統一**: Linux の `org.musha.musha_viewer` と macOS の `org.musha.mushaViewer` を揃えるか。ストア配布前に決める必要がある。
-4. **コード署名**: Windows の zip 配布で署名するか（費用が発生する）。
-5. **GitHub の Ubuntu 26.04 ランナー**の提供状況（なければコンテナーでビルド）。
+### 決定事項（2026-12-02）
+
+- **配布形式**（§8）: 段階 1 から始める。Windows は zip、Ubuntu は deb と tar.gz。Microsoft Store・Snap Store は後回し。
+- **PSD の扱い**（§4）: Windows・Linux とも Rust で統合画像を読んで表示する（macOS と同機能）。
+
+### 未決事項
+
+1. **アプリ ID・表示名の統一**: Linux の `org.musha.musha_viewer` と macOS の `org.musha.mushaViewer` を揃えるか。ストア配布前に決める必要がある。
+2. **コード署名**: Windows の zip 配布で署名するか（費用が発生する）。
+3. **GitHub の Ubuntu 26.04 ランナー**の提供状況（なければコンテナーでビルド）。
