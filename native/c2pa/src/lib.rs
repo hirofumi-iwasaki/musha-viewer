@@ -1,3 +1,5 @@
+mod preview;
+
 use c2pa::{Context, Error, Reader, Settings};
 use serde_json::{json, Value};
 use std::{
@@ -580,6 +582,42 @@ unsafe fn verify_ffi(
 pub unsafe extern "C" fn musha_c2pa_free(value: *mut c_char) {
     if !value.is_null() {
         drop(CString::from_raw(value));
+    }
+}
+
+/// Decodes a TIFF (`kind` 1) or the PSD/PSB composite (`kind` 2) and returns
+/// PNG bytes scaled to at most `max_pixels`. On success `*out_len` is set and
+/// the buffer must be released with musha_preview_free. Returns null on error.
+#[no_mangle]
+pub unsafe extern "C" fn musha_preview_decode(
+    bytes: *const u8,
+    len: usize,
+    kind: u32,
+    max_pixels: u64,
+    out_len: *mut usize,
+) -> *mut u8 {
+    if bytes.is_null() || out_len.is_null() || len > preview::MAX_INPUT_BYTES {
+        return std::ptr::null_mut();
+    }
+    let Some(kind) = preview::Kind::from_code(kind) else {
+        return std::ptr::null_mut();
+    };
+    let input = slice::from_raw_parts(bytes, len);
+    match catch_unwind(|| preview::decode_preview(input, kind, max_pixels)) {
+        Ok(Ok(png)) => {
+            let boxed = png.into_boxed_slice();
+            *out_len = boxed.len();
+            Box::into_raw(boxed) as *mut u8
+        }
+        _ => std::ptr::null_mut(),
+    }
+}
+
+/// Free exactly once a buffer returned by musha_preview_decode.
+#[no_mangle]
+pub unsafe extern "C" fn musha_preview_free(data: *mut u8, len: usize) {
+    if !data.is_null() {
+        drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(data, len)));
     }
 }
 
