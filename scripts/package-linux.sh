@@ -61,7 +61,7 @@ Architecture: $deb_arch
 Maintainer: musha-viewer developers <noreply@users.noreply.github.com>
 Installed-Size: $installed_size
 Depends: libc6, libegl1, libgles2, libgtk-3-0t64 | libgtk-3-0, libglib2.0-0t64 | libglib2.0-0, libgdk-pixbuf-2.0-0
-Recommends: libegl-mesa0
+Recommends: libegl-mesa0, fonts-noto-cjk
 Section: graphics
 Priority: optional
 Homepage: https://github.com/hirofumi-iwasaki/musha-viewer
