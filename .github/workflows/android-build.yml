@@ -26,6 +26,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          # Reuses Gradle downloads between runs; Maven Central rate-limits
+          # (429) the plugin and Kotlin artifacts on busy runners.
+          cache: gradle
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.47.4'
