@@ -26,6 +26,9 @@ export 'viewer_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isIOS) {
+    LocalSourceAccess.offlineCheck = DocumentPicker.isAvailableOffline;
+  }
   await FolderAccess.restore();
   SettingsStore settings;
   try {
@@ -474,7 +477,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
       );
       final file =
           await (widget.filePicker?.call() ??
-              openFile(acceptedTypeGroups: [images]));
+              (DocumentPicker.isNative
+                  ? DocumentPicker.openFile(supportedImageExtensions)
+                        .then((path) => path == null ? null : XFile(path))
+                  : openFile(acceptedTypeGroups: [images])));
       if (file != null && mounted && request == selection) {
         transformation.value = Matrix4.identity();
         unawaited(widget.controller.open(file.path));
