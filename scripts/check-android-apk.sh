@@ -12,12 +12,17 @@ lib="$work/lib/arm64-v8a/libmusha_c2pa.so"
 test -f "$lib"
 test -f "$work/lib/arm64-v8a/libapp.so"
 readelf="$(ls "$ndk"/toolchains/llvm/prebuilt/*/bin/llvm-readelf | head -1)"
-"$readelf" -h "$lib" | grep -q AArch64
+# Outputs are captured first: llvm-readelf exits 74 when grep -q closes the
+# pipe early, which pipefail reports as a failure.
+header="$("$readelf" -h "$lib")"
+grep -q AArch64 <<< "$header"
 # Every LOAD segment must be aligned to at least 16 KB.
 "$readelf" -lW "$lib" | awk '$1 == "LOAD" { if (strtonum($NF) < 16384) { print "LOAD alignment " $NF; bad = 1 } } END { exit bad }'
+symbols="$("$readelf" -sW --dyn-syms "$lib")"
 for symbol in musha_c2pa_verify musha_c2pa_verify_online musha_c2pa_free musha_preview_decode musha_preview_free; do
-  "$readelf" -sW --dyn-syms "$lib" | grep -qw "$symbol"
+  grep -qw "$symbol" <<< "$symbols" || { echo "missing $symbol" >&2; exit 1; }
 done
 "$build_tools/zipalign" -c -P 16 -v 4 "$apk" > /dev/null
-"$build_tools/apksigner" verify --print-certs "$apk" | head -3
+certs="$("$build_tools/apksigner" verify --print-certs "$apk")"
+head -3 <<< "$certs"
 sha256sum "$apk"
