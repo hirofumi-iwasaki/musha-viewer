@@ -19,8 +19,20 @@ concurrency:
 
 jobs:
   ubuntu-26-04:
-    name: Ubuntu 26.04 x86-64 release assets
-    runs-on: ubuntu-24.04
+    name: Ubuntu 26.04 ${{ matrix.label }} release assets
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            deb_arch: amd64
+            runner: ubuntu-24.04
+            label: x86-64
+          - arch: arm64
+            deb_arch: arm64
+            runner: ubuntu-24.04-arm
+            label: ARM64
+    runs-on: ${{ matrix.runner }}
     container: ubuntu:26.04
     timeout-minutes: 90
     steps:
@@ -59,10 +71,18 @@ jobs:
           ref: refs/tags/${{ steps.release.outputs.tag }}
           persist-credentials: false
       - uses: subosito/flutter-action@v2
+        if: matrix.arch == 'x64'
         with:
           flutter-version: '3.47.4'
           channel: stable
           cache: false
+      - name: Install Flutter (ARM64)
+        # Flutter's Linux SDK archive is x86-64 only; a git checkout fetches
+        # the Dart SDK for the host on first run.
+        if: matrix.arch == 'arm64'
+        run: |
+          git clone --depth 1 --branch 3.47.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.99.1'
@@ -82,4 +102,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
-        run: gh release upload "$RELEASE_TAG" dist/musha-viewer-linux-x64.tar.gz dist/musha-viewer_*_amd64.deb --clobber
+        run: gh release upload "$RELEASE_TAG" "dist/musha-viewer-linux-${{ matrix.arch }}.tar.gz" dist/musha-viewer_*_${{ matrix.deb_arch }}.deb --clobber
