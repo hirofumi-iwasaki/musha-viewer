@@ -8,6 +8,15 @@ manifest="$repo_dir/native/c2pa/Cargo.toml"
 PATH="$HOME/.cargo/bin:$PATH"
 export PATH
 : "${CARGO:=cargo}"
+# An empty ANDROID_NDK_HOME stops cargo-ndk; fall back to the other names.
+if [ -z "${ANDROID_NDK_HOME:-}" ]; then
+  unset ANDROID_NDK_HOME
+  ndk=${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_ROOT:-}}
+  if [ -n "$ndk" ]; then
+    ANDROID_NDK_HOME=$ndk
+    export ANDROID_NDK_HOME
+  fi
+fi
 : "${ANDROID_PLATFORM:=29}"
 abis=${MUSHA_ANDROID_ABIS:-"arm64-v8a x86_64"}
 set --
