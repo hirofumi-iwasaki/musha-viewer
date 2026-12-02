@@ -105,7 +105,14 @@ class SettingsStore extends ChangeNotifier {
         await file.parent.create(recursive: true);
         final temp = File('${file.path}.tmp');
         await temp.writeAsString(data, flush: true);
-        await temp.rename(file.path);
+        try {
+          await temp.rename(file.path);
+        } on FileSystemException {
+          // On Windows another process (such as antivirus) may briefly hold
+          // the file open; retry once before reporting.
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          await temp.rename(file.path);
+        }
       } catch (error) {
         warning = 'Could not save settings: $error';
         notifyListeners();

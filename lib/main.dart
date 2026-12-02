@@ -21,11 +21,15 @@ import 'package:window_manager/window_manager.dart';
 
 import 'settings.dart';
 import 'source_access.dart';
+import 'windows_file_status.dart';
 import 'viewer_controller.dart';
 export 'viewer_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isWindows) {
+    LocalSourceAccess.offlineCheck = windowsAvailableOffline;
+  }
   await FolderAccess.restore();
   SettingsStore settings;
   try {

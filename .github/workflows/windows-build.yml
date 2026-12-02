@@ -1,0 +1,57 @@
+name: Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['release/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-x64:
+    name: Windows 11 x64 release
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.4'
+          channel: stable
+          cache: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1'
+          targets: x86_64-pc-windows-msvc
+      - name: Check toolchain versions
+        run: |
+          flutter --version
+          rustc --version
+          cargo --version
+      - name: Install Dart dependencies and analyze
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze
+      - name: Test native library
+        run: cargo test --locked --manifest-path native/c2pa/Cargo.toml
+      - name: Build
+        run: flutter build windows --release
+      - name: Test Flutter
+        run: flutter test
+      - name: Validate and package
+        shell: pwsh
+        run: scripts/package-windows.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: musha-viewer-windows-x64
+          path: dist/musha-viewer-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
