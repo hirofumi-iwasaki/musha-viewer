@@ -1,5 +1,6 @@
-import 'dart:io';
 import 'dart:typed_data';
+
+import 'source_access.dart';
 
 /// An embedded JPEG preview, not a developed RAW image.
 class RawPreview {
@@ -37,9 +38,9 @@ class RawPreviewException implements Exception {
 /// File data is accessed by range; neither the RAW file nor untrusted TIFF
 /// counts are loaded wholesale. BigTIFF and non-JPEG previews are unsupported.
 Future<RawPreview> extractRawPreview(String path) async {
-  final file = await File(path).open();
+  final file = await SourceAccess.forId(path).openRange(path);
   try {
-    return await _Reader(file, await file.length()).extract();
+    return await _Reader(file, file.length).extract();
   } finally {
     await file.close();
   }
@@ -47,7 +48,7 @@ Future<RawPreview> extractRawPreview(String path) async {
 
 class _Reader {
   _Reader(this.file, this.length);
-  final RandomAccessFile file;
+  final RangeReader file;
   final int length;
   static const maxPreviewBytes = 64 * 1024 * 1024;
   static const maxProfileBytes = 4 * 1024 * 1024;
@@ -60,8 +61,7 @@ class _Reader {
     if (offset < 0 || count < 0 || offset > length || count > length - offset) {
       throw const RawPreviewException('Invalid RAW TIFF offset or length.');
     }
-    await file.setPosition(offset);
-    final bytes = await file.read(count);
+    final bytes = await file.read(offset, count);
     if (bytes.length != count) {
       throw const RawPreviewException('Truncated RAW file.');
     }

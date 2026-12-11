@@ -20,6 +20,7 @@ import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'settings.dart';
+import 'source_access.dart';
 import 'viewer_controller.dart';
 export 'viewer_controller.dart';
 
@@ -40,6 +41,10 @@ Future<void> main() async {
     settings.warning = 'Settings are unavailable: $error';
   }
   var windowReady = false;
+  if (!isDesktop) {
+    runApp(ViewerApp(settings: settings));
+    return;
+  }
   try {
     await windowManager.ensureInitialized();
     await windowManager.setPreventClose(true);
@@ -56,7 +61,23 @@ Future<void> main() async {
   runApp(ViewerApp(settings: settings, windowReady: windowReady));
 }
 
+/// Desktop platforms manage windows with `window_manager`; mobile platforms
+/// have no application-controlled windows.
+bool get isDesktop =>
+    Platform.isMacOS || Platform.isWindows || Platform.isLinux;
+
+/// Wayland compositors do not let clients read or set window positions.
+bool get windowPositionSupported =>
+    !Platform.isLinux ||
+    (Platform.environment['WAYLAND_DISPLAY'] ?? '').isEmpty;
+
 Future<void> restoreWindow(ViewerSettings settings) async {
+  if (!windowPositionSupported) {
+    await windowManager.setSize(Size(settings.width, settings.height));
+    if (settings.maximized) await windowManager.maximize();
+    await windowManager.show();
+    return;
+  }
   final displays = await screenRetriever.getAllDisplays();
   if (displays.isNotEmpty) {
     final requested = Rect.fromLTWH(
@@ -134,7 +155,11 @@ class ViewerApp extends StatefulWidget {
 class _ViewerAppState extends State<ViewerApp> with WindowListener {
   late final SettingsStore settings =
       widget.settings ??
-      SettingsStore(File('/tmp/musha-viewer-test-settings.json'));
+      SettingsStore(
+        File(
+          '${Directory.systemTemp.path}${Platform.pathSeparator}musha-viewer-test-settings.json',
+        ),
+      );
   late final ViewerController controller = ViewerController(ViewerService());
   AppLifecycleListener? lifecycle;
   bool closing = false;
@@ -145,6 +170,13 @@ class _ViewerAppState extends State<ViewerApp> with WindowListener {
     if (widget.windowReady) {
       windowManager.addListener(this);
       lifecycle = registerExitHandler(prepareForQuit);
+    } else if (!isDesktop) {
+      // Mobile apps receive no exit request and may be ended while in the
+      // background, so settings are written whenever the app is hidden.
+      lifecycle = AppLifecycleListener(
+        onHide: () => unawaited(settings.flush()),
+        onPause: () => unawaited(settings.flush()),
+      );
     }
   }
 
@@ -155,8 +187,10 @@ class _ViewerAppState extends State<ViewerApp> with WindowListener {
       final bounds = await windowManager.getBounds();
       settings.value.width = bounds.width;
       settings.value.height = bounds.height;
-      settings.value.x = bounds.left;
-      settings.value.y = bounds.top;
+      if (windowPositionSupported) {
+        settings.value.x = bounds.left;
+        settings.value.y = bounds.top;
+      }
     }
     settings.changed();
   }
@@ -203,10 +237,8 @@ class _ViewerAppState extends State<ViewerApp> with WindowListener {
 
   @override
   void dispose() {
-    if (widget.windowReady) {
-      windowManager.removeListener(this);
-      lifecycle?.dispose();
-    }
+    if (widget.windowReady) windowManager.removeListener(this);
+    lifecycle?.dispose();
     settings.dispose();
     super.dispose();
   }
@@ -303,7 +335,8 @@ class _ViewerScreenState extends State<ViewerScreen> {
         !controller.directoryNeedsPermission) {
       return;
     }
-    final parent = File(path).parent.absolute.path;
+    final parent = SourceAccess.forId(path).parentOf(path);
+    if (parent == null) return;
     setState(() => activePickers++);
     try {
       final granted = await _selectDirectory(parent);
@@ -370,7 +403,11 @@ class _ViewerScreenState extends State<ViewerScreen> {
 
   late final SettingsStore settings =
       widget.settings ??
-      SettingsStore(File('/tmp/musha-viewer-test-settings.json'));
+      SettingsStore(
+        File(
+          '${Directory.systemTemp.path}${Platform.pathSeparator}musha-viewer-test-settings.json',
+        ),
+      );
   Future<void> dropped(List<DropItem> files) async {
     final request = ++selection;
     final rejection = dropRejection(files);

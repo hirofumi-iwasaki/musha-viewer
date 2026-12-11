@@ -39,17 +39,18 @@ void main() {
 
   test('directory listing does not recurse or include directories', () async {
     final dir = await Directory.systemTemp.createTemp('navigation_test');
+    final sep = Platform.pathSeparator;
     try {
-      await File('${dir.path}/2.jpg').writeAsBytes([]);
-      await File('${dir.path}/10.DNG').writeAsBytes([]);
-      final nested = await Directory('${dir.path}/1.jpg').create();
-      await File('${nested.path}/nested.jpg').writeAsBytes([]);
+      await File('${dir.path}${sep}2.jpg').writeAsBytes([]);
+      await File('${dir.path}${sep}10.DNG').writeAsBytes([]);
+      final nested = await Directory('${dir.path}${sep}1.jpg').create();
+      await File('${nested.path}${sep}nested.jpg').writeAsBytes([]);
       final nav = await DirectoryNavigation.fromDirectory(
         dir.path,
-        current: '${dir.path}/2.jpg',
+        current: '${dir.path}${sep}2.jpg',
       );
-      expect(nav.paths, ['${dir.path}/2.jpg', '${dir.path}/10.DNG']);
-      expect(nav.next, '${dir.path}/10.DNG');
+      expect(nav.paths, ['${dir.path}${sep}2.jpg', '${dir.path}${sep}10.DNG']);
+      expect(nav.next, '${dir.path}${sep}10.DNG');
     } finally {
       await dir.delete(recursive: true);
     }
