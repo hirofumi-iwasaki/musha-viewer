@@ -344,6 +344,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
   final Set<int> touchPointers = {};
   bool touchGestureEligible = false;
   Size previewSize = Size.zero;
+  Offset doubleTapPosition = Offset.zero;
   bool get zoomed => (transformation.value.entry(0, 0).abs() - 1).abs() > .001;
 
   Future<String?> _selectDirectory(String? initialDirectory) =>
@@ -594,19 +595,32 @@ class _ViewerScreenState extends State<ViewerScreen> {
                 onPressed: c.canNext ? () => navigate(true) : null,
                 icon: const Icon(Icons.chevron_right),
               ),
-              TextButton.icon(
-                onPressed: picking ? null : pick,
-                icon: const Icon(Icons.folder_open),
-                label: Text(tr(context, 'Open image')),
-              ),
+              if (compact)
+                IconButton(
+                  tooltip: tr(context, 'Open image'),
+                  onPressed: picking ? null : pick,
+                  icon: const Icon(Icons.folder_open),
+                )
+              else
+                TextButton.icon(
+                  onPressed: picking ? null : pick,
+                  icon: const Icon(Icons.folder_open),
+                  label: Text(tr(context, 'Open image')),
+                ),
               IconButton(
                 tooltip: tr(context, 'Toggle inspector'),
                 onPressed: () {
+                  if (inspectorAsSheet) {
+                    unawaited(_showInspectorSheet(c));
+                    return;
+                  }
                   settings.value.inspectorVisible =
                       !settings.value.inspectorVisible;
                   settings.changed();
                 },
-                icon: const Icon(Icons.view_sidebar),
+                icon: Icon(
+                  inspectorAsSheet ? Icons.info_outline : Icons.view_sidebar,
+                ),
               ),
               PopupMenuButton<ThemeMode>(
                 tooltip: tr(context, 'Appearance'),
@@ -622,91 +636,137 @@ class _ViewerScreenState extends State<ViewerScreen> {
                     ),
                 ],
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: compact ? 4 : 12),
             ],
           ),
-          body: DropTarget(
-            onDragEntered: (_) => setState(() => dragging = true),
-            onDragExited: (_) => setState(() => dragging = false),
-            onDragDone: (details) {
-              setState(() => dragging = false);
-              unawaited(dropped(details.files));
-            },
-            child: Stack(
-              children: [
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final preview = _preview(c);
-                    final inspector = _inspector(c);
-                    if (!settings.value.inspectorVisible) return preview;
-                    return constraints.maxWidth < 650
-                        ? Column(
-                            children: [
-                              Expanded(child: preview),
-                              SizedBox(
-                                height: constraints.maxHeight * .42,
-                                child: inspector,
-                              ),
-                            ],
-                          )
-                        : Row(
-                            children: [
-                              Expanded(child: preview),
-                              MouseRegion(
-                                cursor: SystemMouseCursors.resizeColumn,
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onHorizontalDragUpdate: (details) {
-                                    setState(() {
-                                      settings.value.inspectorWidth =
-                                          (settings.value.inspectorWidth -
-                                                  details.delta.dx)
-                                              .clamp(
-                                                240,
-                                                (constraints.maxWidth - 200)
-                                                    .clamp(240, 1000),
-                                              );
-                                      settings.changed();
-                                    });
-                                  },
-                                  child: const SizedBox(width: 8),
+          // Keep content clear of the home indicator and rounded corners.
+          body: SafeArea(
+            top: false,
+            child: DropTarget(
+              onDragEntered: (_) => setState(() => dragging = true),
+              onDragExited: (_) => setState(() => dragging = false),
+              onDragDone: (details) {
+                setState(() => dragging = false);
+                unawaited(dropped(details.files));
+              },
+              child: Stack(
+                children: [
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final preview = _preview(c);
+                      final inspector = _inspector(c);
+                      if (!settings.value.inspectorVisible ||
+                          inspectorAsSheet) {
+                        return preview;
+                      }
+                      return constraints.maxWidth < 650
+                          ? Column(
+                              children: [
+                                Expanded(child: preview),
+                                SizedBox(
+                                  height: constraints.maxHeight * .42,
+                                  child: inspector,
                                 ),
-                              ),
-                              SizedBox(
-                                width: settings.value.inspectorWidth.clamp(
-                                  240,
-                                  constraints.maxWidth - 200,
+                              ],
+                            )
+                          : Row(
+                              children: [
+                                Expanded(child: preview),
+                                MouseRegion(
+                                  cursor: SystemMouseCursors.resizeColumn,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onHorizontalDragUpdate: (details) {
+                                      setState(() {
+                                        settings.value.inspectorWidth =
+                                            (settings.value.inspectorWidth -
+                                                    details.delta.dx)
+                                                .clamp(
+                                                  240,
+                                                  (constraints.maxWidth - 200)
+                                                      .clamp(240, 1000),
+                                                );
+                                        settings.changed();
+                                      });
+                                    },
+                                    // Wider on touch screens so it can be grabbed.
+                                    child: SizedBox(width: isDesktop ? 8 : 20),
+                                  ),
                                 ),
-                                child: inspector,
+                                SizedBox(
+                                  width: settings.value.inspectorWidth.clamp(
+                                    240,
+                                    constraints.maxWidth - 200,
+                                  ),
+                                  child: inspector,
+                                ),
+                              ],
+                            );
+                    },
+                  ),
+                  if (dragging)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: ColoredBox(
+                          color: Color(0x88526984),
+                          child: Center(
+                            child: Text(
+                              tr(context, 'Drop one image'),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 28,
                               ),
-                            ],
-                          );
-                  },
-                ),
-                if (dragging)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: ColoredBox(
-                        color: Color(0x88526984),
-                        child: Center(
-                          child: Text(
-                            tr(context, 'Drop one image'),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 28,
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       );
     },
   );
+
+  /// Phones show the inspector as a bottom sheet instead of a split view.
+  bool get inspectorAsSheet =>
+      !isDesktop && MediaQuery.sizeOf(context).width < 650;
+
+  /// Compact toolbar for narrow screens.
+  bool get compact => MediaQuery.sizeOf(context).width < 600;
+
+  Future<void> _showInspectorSheet(ViewerController c) => showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (_) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: .55,
+      minChildSize: .25,
+      maxChildSize: .95,
+      builder: (_, _) =>
+          ListenableBuilder(listenable: c, builder: (_, _) => _inspector(c)),
+    ),
+  );
+
+  /// Double tap or double click zooms in around the point, or back to fit.
+  void _toggleZoom(Offset focus) {
+    if (zoomed) {
+      setState(() => transformation.value = Matrix4.identity());
+      return;
+    }
+    const scale = 2.5;
+    setState(
+      () => transformation.value = Matrix4.translationValues(
+        -focus.dx * (scale - 1),
+        -focus.dy * (scale - 1),
+        0,
+      ).multiplied(Matrix4.diagonal3Values(scale, scale, 1)),
+    );
+  }
 
   Widget _preview(ViewerController c) => ColoredBox(
     color: const Color(0xff20252b),
@@ -795,21 +855,26 @@ class _ViewerScreenState extends State<ViewerScreen> {
                           },
                         );
                       },
-                      child: InteractiveViewer(
-                        transformationController: transformation,
-                        panEnabled: zoomed,
-                        minScale: 0.01,
-                        maxScale: 100,
-                        onInteractionEnd: (_) => setState(() {}),
-                        child: SizedBox.expand(
-                          child: _orientedPreview(
-                            c,
-                            Image.memory(
-                              c.bytes!,
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, error, _) => Text(
-                                tr(context, 'Image display failed: $error'),
-                                style: const TextStyle(color: Colors.white),
+                      child: GestureDetector(
+                        onDoubleTapDown: (details) =>
+                            doubleTapPosition = details.localPosition,
+                        onDoubleTap: () => _toggleZoom(doubleTapPosition),
+                        child: InteractiveViewer(
+                          transformationController: transformation,
+                          panEnabled: zoomed,
+                          minScale: 0.01,
+                          maxScale: 100,
+                          onInteractionEnd: (_) => setState(() {}),
+                          child: SizedBox.expand(
+                            child: _orientedPreview(
+                              c,
+                              Image.memory(
+                                c.bytes!,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, error, _) => Text(
+                                  tr(context, 'Image display failed: $error'),
+                                  style: const TextStyle(color: Colors.white),
+                                ),
                               ),
                             ),
                           ),
