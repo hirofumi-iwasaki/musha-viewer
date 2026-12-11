@@ -4,6 +4,8 @@
 
 ## v0.3.0 — 複数 OS への展開と安定化
 
+統合順、OS ごとの試験項目、公開条件は [v0.3.0 実行計画](PLAN_0_3_0.md) に定める。
+
 - 既存のドラフト PR #5〜#13 を統合し、macOS、Windows、Ubuntu、iOS/iPadOS、Android で共通の閲覧・検証機能を確認する。
 - GitHub Releases で macOS、Windows、Ubuntu、Android の配布物を自動作成・添付する。iOS/iPadOS はビルドと開発者端末での確認までとする。
 - 高画素画像や RAW の連続閲覧時の待ち時間、メモリ消費、ファイル切り替え時の安定性を改善する。
