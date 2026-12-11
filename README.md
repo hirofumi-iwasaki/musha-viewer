@@ -89,6 +89,7 @@ The Japanese design documents describe the broader planned product. 設計文書
 - [Metadata and C2PA / メタデータとC2PA](docs/METADATA_AND_C2PA.md)
 - [Settings and platforms / 設定とプラットフォーム](docs/SETTINGS_AND_PLATFORMS.md)
 - [Roadmap / ロードマップ](docs/ROADMAP.md)
+- [v0.3.0 delivery plan / v0.3.0 実行計画](docs/PLAN_0_3_0.md)
 
 ## License / ライセンス
 

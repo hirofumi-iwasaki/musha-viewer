@@ -32,7 +32,7 @@ fi
 # Stage the app and its required notices together. ditto preserves bundle
 # permissions and symlinks, which artifact upload's normal ZIP does not.
 staging="dist/macos-test"
-archive="dist/musha-viewer-macos-27-arm64-test.zip"
+archive="dist/musha-viewer-macos-arm64.zip"
 rm -rf "$staging"
 mkdir -p "$staging/Licenses"
 ditto "$app" "$staging/Musha Viewer.app"

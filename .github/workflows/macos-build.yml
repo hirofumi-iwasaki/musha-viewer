@@ -3,7 +3,7 @@ name: macOS test build
 on:
   workflow_dispatch:
   push:
-    branches: [release/0.2.0]
+    branches: [release/0.3.0]
 
 permissions:
   contents: read
@@ -64,7 +64,7 @@ jobs:
         run: scripts/package-macos-test.sh
       - uses: actions/upload-artifact@v7
         with:
-          path: dist/musha-viewer-macos-27-arm64-test.zip
+          path: dist/musha-viewer-macos-arm64.zip
           archive: false
           if-no-files-found: error
           retention-days: 14

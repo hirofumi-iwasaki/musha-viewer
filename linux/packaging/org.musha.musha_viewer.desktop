@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Musha Viewer
+Comment=Read-only image and metadata viewer
+Comment[ja]=閲覧専用の画像・メタデータビューアー
+Exec=musha-viewer
+Icon=org.musha.musha_viewer
+Terminal=false
+Categories=Graphics;Viewer;Photography;
+StartupWMClass=org.musha.musha_viewer

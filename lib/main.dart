@@ -21,12 +21,15 @@ import 'package:window_manager/window_manager.dart';
 
 import 'settings.dart';
 import 'source_access.dart';
+import 'windows_file_status.dart';
 import 'viewer_controller.dart';
 export 'viewer_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (Platform.isIOS) {
+  if (Platform.isWindows) {
+    LocalSourceAccess.offlineCheck = windowsAvailableOffline;
+  } else if (Platform.isIOS) {
     LocalSourceAccess.offlineCheck = DocumentPicker.isAvailableOffline;
   }
   await FolderAccess.restore();
@@ -66,6 +69,27 @@ Future<void> main() async {
 
 /// Desktop platforms manage windows with `window_manager`; mobile platforms
 /// have no application-controlled windows.
+/// Fonts tried on Linux, per character, after the theme font (Roboto, which
+/// desktops rarely install). Common Latin UI fonts come first so English text
+/// keeps its usual look; the CJK fonts cover the Japanese UI, which Flutter's
+/// own fallback can leave as boxes.
+const linuxFontFallback = [
+  'Ubuntu',
+  'Cantarell',
+  'Noto Sans',
+  'DejaVu Sans',
+  'Noto Sans CJK JP',
+  'Noto Sans JP',
+  'IPAexGothic',
+  'IPAGothic',
+  'TakaoGothic',
+  'VL Gothic',
+  'Droid Sans Fallback',
+];
+
+List<String>? get platformFontFallback =>
+    Platform.isLinux ? linuxFontFallback : null;
+
 bool get isDesktop =>
     Platform.isMacOS || Platform.isWindows || Platform.isLinux;
 
@@ -261,6 +285,7 @@ class _ViewerAppState extends State<ViewerApp> with WindowListener {
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff526984)),
+        fontFamilyFallback: platformFontFallback,
         useMaterial3: true,
       ),
       darkTheme: ThemeData(
@@ -268,6 +293,7 @@ class _ViewerAppState extends State<ViewerApp> with WindowListener {
           seedColor: const Color(0xff526984),
           brightness: Brightness.dark,
         ),
+        fontFamilyFallback: platformFontFallback,
         useMaterial3: true,
       ),
       themeMode: settings.value.theme,
