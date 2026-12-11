@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:musha_viewer/content_access.dart';
 import 'package:musha_viewer/raw_preview.dart';
 import 'package:musha_viewer/source_access.dart';
+import 'package:musha_viewer/viewer_controller.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -58,6 +59,53 @@ void main() {
   test('document names with literal percent signs are decoded once', () {
     final access = ContentSourceAccess(channel: channel);
     expect(access.displayName('content://p/document/100%25.jpg'), '100%.jpg');
+  });
+
+  test(
+    'unknown length and non-seekable providers fail without retries',
+    () async {
+      const uri = 'content://provider/document/opaque';
+      final access = ContentSourceAccess(channel: channel);
+      SourceAccess.register(access);
+      var attempts = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'stat') return {'name': 'raw.nef', 'size': -1};
+            attempts++;
+            throw PlatformException(code: 'content_error');
+          });
+      await expectLater(
+        extractRawPreview(uri),
+        throwsA(isA<RawPreviewException>()),
+      );
+      expect(attempts, 0);
+      await expectLater(
+        access.openRead(uri).drain<void>(),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(attempts, 1);
+    },
+  );
+
+  test('only a denied grant can trigger a new folder request', () async {
+    final access = ContentSourceAccess(channel: channel);
+    SourceAccess.register(access);
+    var code = 'folder_denied';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'siblings') throw PlatformException(code: code);
+          if (call.method == 'stat') return {'name': 'photo.jpg', 'size': 0};
+          throw PlatformException(code: 'content_error');
+        });
+    final controller = ViewerController(ViewerService());
+    addTearDown(controller.dispose);
+    await controller.open('content://p/document/photo.jpg');
+    await controller.waitForDirectoryDiscovery();
+    expect(controller.directoryNeedsPermission, isTrue);
+    code = 'content_error';
+    await controller.retryDirectory();
+    expect(controller.directoryNeedsPermission, isFalse);
+    expect(controller.currentPath, 'content://p/document/photo.jpg');
   });
 
   test('path-like document IDs give a file name before stat', () {

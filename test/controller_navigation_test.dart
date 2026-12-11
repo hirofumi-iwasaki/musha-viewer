@@ -18,9 +18,13 @@ class _Service extends ViewerService {
 
 class _RecordingService extends _Service {
   final reads = <String>[];
+  final smallNeighborRead = Completer<void>();
   @override
   Future<Uint8List> read(String path) async {
     reads.add(path);
+    if (path.endsWith('3.jpg') && !smallNeighborRead.isCompleted) {
+      smallNeighborRead.complete();
+    }
     return Uint8List(0);
   }
 }
@@ -52,18 +56,22 @@ void main() {
     final service = _RecordingService();
     final controller = ViewerController(service);
     try {
-      final first = File('${dir.path}/1.jpg');
-      final large = File('${dir.path}/2.jpg');
+      final first = File('${dir.path}${Platform.pathSeparator}2.jpg');
+      final large = File('${dir.path}${Platform.pathSeparator}1.jpg');
       await first.writeAsBytes([]);
+      await File('${dir.path}/3.jpg').writeAsBytes([]);
       final file = await large.open(mode: FileMode.write);
       await file.truncate(32 * 1024 * 1024 + 1);
       await file.close();
+      // Open the middle item so that prefetch visits the oversized file
+      // first and then the small neighbor. No timing assumptions are needed.
       await controller.open(first.path);
       await controller.waitForDirectoryDiscovery();
-      // Let the asynchronous prefetch finish its stat calls.
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await service.smallNeighborRead.future.timeout(
+        const Duration(seconds: 5),
+      );
       expect(service.reads, isNot(contains(large.path)));
-      await controller.next();
+      await controller.previous();
       expect(service.reads, contains(large.path));
     } finally {
       controller.dispose();
