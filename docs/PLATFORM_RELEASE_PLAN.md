@@ -16,7 +16,8 @@ macOS の App Store 版も v0.4.0 に移します（以前は v0.3.0 が目標�
 | macOS 27（Apple シリコン） | `musha-viewer-macos-arm64.zip` | 現状どおり | PR #5 のアセット名 |
 | Windows 11（x64） | `musha-viewer-windows-x64.zip` | なし（SmartScreen の警告が出る） | |
 | Ubuntu 26.04（amd64） | `musha-viewer_<version>_amd64.deb`、`musha-viewer-linux-x64.tar.gz` | なし | |
-| Android（arm64） | `musha-viewer-android-arm64.apk` | 自前のリリース鍵で署名（Play とは別の鍵） | 提供元不明アプリの許可が必要 |
+| Ubuntu 26.04（arm64） | `musha-viewer_<version>_arm64.deb`、`musha-viewer-linux-arm64.tar.gz` | なし | amd64 と同じ起動試験を実施 |
+| Android（arm64） | `musha-viewer-android-arm64.apk` | 自前のリリース鍵で署名（Play とは別の鍵） | 鍵が未設定なら添付しない。提供元不明アプリの許可が必要 |
 | iOS / iPadOS | 一般向けの配布なし | — | App Store・TestFlight を使わずに一般向けに配る方法がないため、CI のビルド確認と開発者の端末での確認まで |
 
 - 機能はどの OS も macOS 版と同じです。モバイルで変わる操作は [DESIGN_MOBILE.md](DESIGN_MOBILE.md) §6 にあります。

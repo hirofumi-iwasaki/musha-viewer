@@ -6,7 +6,7 @@ After a successful run, download `musha-viewer-macos-arm64.zip` from the Actions
 
 The build is **ad-hoc signed for testing**, with no Developer ID signature or notarization. macOS Gatekeeper may block it. Only after verifying the checksum and trusting the source, use the macOS Privacy & Security settings to allow the blocked app if offered. The app requires macOS 27 or later on Apple Silicon; it does not target Intel Macs. This is not a production or App Store release, and the provisional bundle identifier is not final.
 
-Test file selection and Finder drag/drop with Sandbox enabled, image preview and metadata, valid and altered C2PA samples, settings persistence (including Quit and restart), and errors. See [the release and device checklist](RELEASE_0_2_0.md). GitHub Actions artifacts expire after 14 days.
+Test file selection and Finder drag/drop with Sandbox enabled, image preview and metadata, valid and altered C2PA samples, settings persistence (including Quit and restart), and errors. See [the release and device checklist](RELEASE_0_3_0.md). GitHub Actions artifacts expire after 14 days.
 
 ## GitHub Release assets
 
@@ -18,7 +18,7 @@ To retry, run the workflow manually from the default branch with the existing pu
 
 `macOS test build` ワークフローは `release/0.3.0` へのプッシュまたは手動実行で Apple Silicon 向けテストビルドを作成します。成功後、Actions ページから `musha-viewer-macos-arm64.zip` をダウンロードしてください。ZIP には `Musha Viewer.app` と `Licenses` ディレクトリが含まれます。展開前に `shasum -a 256 musha-viewer-macos-arm64.zip` の結果をワークフローのログに記録された SHA-256 と比較してください。
 
-このアプリは macOS 27 以降の Apple Silicon 向けで、アドホック署名されたテストビルドです。Developer ID 署名と公証は行っていないため、Gatekeeper にブロックされる場合があります。チェックサムと入手元を確認したうえで、必要に応じて macOS の「プライバシーとセキュリティ」で許可してください。Mac 実機での検証が必要です。手順は[リリース・実機確認チェックリスト](RELEASE_0_2_0.md)を参照してください。Actions の成果物は14日後に期限切れになります。
+このアプリは macOS 27 以降の Apple Silicon 向けで、アドホック署名されたテストビルドです。Developer ID 署名と公証は行っていないため、Gatekeeper にブロックされる場合があります。チェックサムと入手元を確認したうえで、必要に応じて macOS の「プライバシーとセキュリティ」で許可してください。Mac 実機での検証が必要です。手順は[リリース・実機確認チェックリスト](RELEASE_0_3_0.md)を参照してください。Actions の成果物は14日後に期限切れになります。
 
 `v0.2.0` 以降の SemVer タグで GitHub Release を公開すると、`macOS release asset` ワークフローが同じ単一 ZIP を添付します。`v0.2.0-rc.1` のように `v0.2.0` より前のプレリリースは対象外です。Release 自体の作成・公開は別途行います。再実行する場合は、既定ブランチのワークフローを公開済み Release のタグで手動実行してください。成功すると同名の添付ファイルが置き換わります。
 
