@@ -19,11 +19,15 @@ import 'localization.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'content_access.dart';
 import 'settings.dart';
 import 'source_access.dart';
 import 'windows_file_status.dart';
 import 'viewer_controller.dart';
 export 'viewer_controller.dart';
+
+/// Android documents, registered at startup.
+final contentAccess = ContentSourceAccess();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -31,6 +35,8 @@ Future<void> main() async {
     LocalSourceAccess.offlineCheck = windowsAvailableOffline;
   } else if (Platform.isIOS) {
     LocalSourceAccess.offlineCheck = DocumentPicker.isAvailableOffline;
+  } else if (Platform.isAndroid) {
+    SourceAccess.register(contentAccess);
   }
   await FolderAccess.restore();
   SettingsStore settings;
@@ -505,7 +511,13 @@ class _ViewerScreenState extends State<ViewerScreen> {
           await (widget.filePicker?.call() ??
               (DocumentPicker.isNative
                   ? DocumentPicker.openFile(supportedImageExtensions)
-                        .then((path) => path == null ? null : XFile(path))
+                        .then((path) async {
+                          if (path == null) return null;
+                          if (contentAccess.handles(path)) {
+                            await contentAccess.prepare(path);
+                          }
+                          return XFile(path);
+                        })
                   : openFile(acceptedTypeGroups: [images])));
       if (file != null && mounted && request == selection) {
         transformation.value = Matrix4.identity();
