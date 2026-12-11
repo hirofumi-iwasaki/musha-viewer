@@ -36,10 +36,11 @@ dd{margin:0;text-align:right;overflow-wrap:anywhere}
 #strip [aria-current=true]:after{content:'✓';position:absolute;bottom:3px;right:3px;color:#162537;background:#a8ccff;border-radius:50%;width:20px;font-weight:bold}
 #strip span{font-size:10px;display:block;overflow:hidden}
 #strip canvas{height:48px}
-#exit{position:absolute;top:12px;right:12px;background:#13161fd9;z-index:2}
+#exit{align-self:flex-end;flex:none;margin:calc(8px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 8px 0}
 [hidden],.full header,.full aside,.full #strip,body:not(.full) #exit{display:none!important}
+.full section{background:#000}
 .full #photo canvas{inset:0;width:100%;height:100%}
-.full #photo{background:#000}
+.full #photo{background:#000;padding:0;touch-action:pinch-zoom;outline:none}
 @media(max-width:649px){
 header{padding:8px;gap:8px}
 nav{width:100%;justify-content:space-between;gap:2px}
@@ -64,14 +65,14 @@ dt,dd{padding:8px 0}
 </header>
 <main>
   <section aria-label="画像">
-    <div id="photo"><canvas width="1080" height="720" role="img" aria-label="山と湖の合成風景"></canvas>
-      <button id="exit">全画面を終了</button></div>
+    <button id="exit" hidden>全画面を終了</button>
+    <div id="photo"><canvas width="1080" height="720" role="img" aria-label="山と湖の合成風景"></canvas></div>
     <div id="strip" role="group" aria-label="同じフォルダーの写真"></div>
   </section>
   <aside id="panel">
     <div><h2>撮影情報</h2><button id="close" aria-label="撮影情報を閉じる">✕</button></div>
     <dl id="fields"></dl>
-    <p id="hint">左右キー、写真上のフリック、または下の一覧で切り替えます。全画面表示は Esc で終了できます。<br><br>画面配置の試作です。風景は合成画像で、撮影情報は架空の値です。実ファイルは読み込みません。</p>
+    <p id="hint">左右キー、左右フリック、または下の一覧で写真を切り替えます。全画面では下フリックか Esc で戻れます。写真をタップすると終了ボタンが表示されます。<br><br>画面配置の試作です。風景は合成画像で、撮影情報は架空の値です。実ファイルは読み込みません。</p>
   </aside>
 </main>
 </div>
@@ -123,6 +124,7 @@ function toggleStrip(visible){el('strip').hidden=!visible;el('list').setAttribut
 function reveal(){el('strip').children[index].scrollIntoView({block:'nearest',inline:'nearest'})}
 function select(i){
   if(i<0||i>=photos.length)return;
+  if(isFull())showExit(false);
   index=i;
   const item=photos[i];
   el('file').textContent=item.file;el('position').textContent=(i+1)+' / '+photos.length;
@@ -142,10 +144,27 @@ function select(i){
   Array.from(el('strip').children).forEach((button,n)=>button.setAttribute('aria-current',String(n===i)));
   reveal();
 }
+const photo=el('photo');
+function isFull(){return document.body.classList.contains('full')}
+function showExit(visible){
+  el('exit').hidden=!visible;
+  photo.setAttribute('aria-expanded',String(visible));
+  (visible?el('exit'):photo).focus({preventScroll:true});
+}
 function full(on){
   document.body.classList.toggle('full',on);
-  (on?el('exit'):el('enter')).focus();
-  if(!on)reveal();
+  if(on){
+    photo.tabIndex=-1;
+    photo.setAttribute('role','button');
+    photo.setAttribute('aria-label','終了ボタンの表示切り替え。下フリックまたは Esc で全画面を終了');
+    photo.setAttribute('aria-controls','exit');
+    showExit(false);
+  }else{
+    el('exit').hidden=true;
+    for(const attr of ['tabindex','role','aria-label','aria-controls','aria-expanded'])photo.removeAttribute(attr);
+    el('enter').focus();
+    reveal();
+  }
 }
 photos.forEach((item,i)=>{
   const button=document.createElement('button'),canvas=document.createElement('canvas'),span=document.createElement('span');
@@ -166,10 +185,14 @@ el('list').onclick=()=>toggleStrip(el('strip').hidden);
 el('info').onclick=()=>togglePanel(el('panel').hidden);
 el('close').onclick=()=>{togglePanel(false);el('info').focus()};
 el('enter').onclick=()=>full(true);el('exit').onclick=()=>full(false);
+photo.onclick=()=>{if(isFull())showExit(el('exit').hidden)};
 document.addEventListener('keydown',e=>{
   if(e.altKey||e.ctrlKey||e.metaKey)return;
+  if(isFull()&&el('exit').hidden&&['Tab','Enter',' '].includes(e.key)){
+    e.preventDefault();showExit(true);return;
+  }
   if(e.key==='Escape'){
-    if(document.body.classList.contains('full'))full(false);
+    if(isFull())full(false);
     else if(narrow.matches)togglePanel(false);
   }
   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
@@ -178,13 +201,17 @@ document.addEventListener('keydown',e=>{
   }
 });
 let start;
-el('photo').ontouchstart=e=>{start=e.touches.length===1?e.touches[0]:null};
-el('photo').ontouchcancel=()=>{start=null};
-el('photo').ontouchend=e=>{
+photo.addEventListener('touchstart',e=>{start=e.touches.length===1?e.touches[0]:null},{passive:true});
+photo.addEventListener('touchcancel',()=>{start=null});
+photo.addEventListener('touchend',e=>{
   if(!start)return;
   const dx=e.changedTouches[0].clientX-start.clientX,dy=e.changedTouches[0].clientY-start.clientY;
-  if(Math.abs(dx)>Math.max(55,Math.abs(dy)))select(index+(dx<0?1:-1));start=null;
-};
+  start=null;
+  // A swipe must not also dispatch a tap on the newly displayed photo.
+  if(Math.hypot(dx,dy)>10&&e.cancelable)e.preventDefault();
+  if(isFull()&&dy>Math.max(55,Math.abs(dx)))full(false);
+  else if(Math.abs(dx)>Math.max(55,Math.abs(dy)))select(index+(dx<0?1:-1));
+},{passive:false});
 narrow.onchange=()=>togglePanel(!narrow.matches);
 togglePanel(!narrow.matches);toggleStrip(true);select(index);
 </script>
