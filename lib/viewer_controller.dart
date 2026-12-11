@@ -238,9 +238,18 @@ class ViewerController extends ChangeNotifier {
       directoryStatus = null;
       notifyListeners();
       _prefetch();
-    } catch (_) {
+    } catch (error) {
       if (!_current(session) || request != _directorySession) return;
-      directoryStatus = _directoryAccessError;
+      // Only a native folder grant can resolve these permission failures.
+      // Missing files and I/O errors must never trigger the folder picker.
+      final denied =
+          error is PlatformException && error.code == 'folder_denied' ||
+          (Platform.isMacOS || Platform.isIOS) &&
+              error is FileSystemException &&
+              const {1, 13}.contains(error.osError?.errorCode);
+      directoryStatus = denied
+          ? _directoryAccessError
+          : 'Could not list images in this folder.';
       notifyListeners();
     }
   }
@@ -269,7 +278,13 @@ class ViewerController extends ChangeNotifier {
     if (!before.isFile) {
       throw const FileSystemException('Not a regular file');
     }
-    final raw = _isRaw(path) ? await service.rawPreview(path) : null;
+    final isRaw = _isRaw(path);
+    // Direct previews contain the whole file, so an oversized (or unknown
+    // size) file cannot fit in the cache and must not be read speculatively.
+    if (!isRaw && (before.size < 0 || before.size > _previewCache.maxBytes)) {
+      throw const FileSystemException('Too large for prefetch cache');
+    }
+    final raw = isRaw ? await service.rawPreview(path) : null;
     final data = raw?.bytes ?? await service.read(path);
     final after = await access.stat(path);
     if (before.size != after.size || before.modified != after.modified) {
@@ -375,6 +390,7 @@ class ViewerController extends ChangeNotifier {
           cached = null;
         }
       } catch (_) {
+        if (!_current(id)) return;
         cached = null;
       }
     }

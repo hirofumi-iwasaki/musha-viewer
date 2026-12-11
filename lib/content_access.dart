@@ -18,6 +18,11 @@ class ContentSourceAccess extends SourceAccess {
   @override
   bool handles(String id) => id.startsWith('content://');
 
+  // SAF providers do not generally report whether a document is local.
+  // Opening a selected document is explicit, but prefetch must stay offline.
+  @override
+  Future<bool> isAvailableOffline(String id) async => false;
+
   /// Fetches and caches the display name before [id] is shown.
   Future<void> prepare(String id) async {
     await stat(id);
@@ -29,7 +34,7 @@ class ContentSourceAccess extends SourceAccess {
     if (cached != null) return cached;
     // Document IDs of local storage are path-like ("primary:DCIM/a.jpg").
     final segment = Uri.parse(id).pathSegments.lastOrNull ?? id;
-    return basename(Uri.decodeComponent(segment).split(':').last);
+    return basename(segment.split(':').last);
   }
 
   /// The document itself stands for its folder: the platform reports it

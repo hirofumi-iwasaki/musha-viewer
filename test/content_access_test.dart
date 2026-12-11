@@ -49,6 +49,17 @@ void main() {
     expect(access.displayName(id), 'IMG_0001.DNG');
   });
 
+  test('unknown SAF locality is not eligible for prefetch', () async {
+    final access = ContentSourceAccess(channel: channel);
+    expect(await access.isAvailableOffline('content://p/document/x'), isFalse);
+    expect(reads, isEmpty);
+  });
+
+  test('document names with literal percent signs are decoded once', () {
+    final access = ContentSourceAccess(channel: channel);
+    expect(access.displayName('content://p/document/100%25.jpg'), '100%.jpg');
+  });
+
   test('path-like document IDs give a file name before stat', () {
     final access = ContentSourceAccess(channel: channel);
     expect(

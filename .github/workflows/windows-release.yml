@@ -50,11 +50,9 @@ jobs:
         with:
           ref: refs/tags/${{ steps.release.outputs.tag }}
           persist-credentials: false
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.47.4'
-          channel: stable
-          cache: false
+      - name: Install verified Flutter SDK
+        shell: pwsh
+        run: scripts/install-flutter-windows.ps1
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.99.1'
@@ -64,10 +62,15 @@ jobs:
           flutter pub get --enforce-lockfile
           flutter analyze
           cargo test --locked --manifest-path native/c2pa/Cargo.toml
-      - name: Build
+      - name: Build release app and native DLL
         run: flutter build windows --release
-      - name: Test Flutter
-        run: flutter test
+      - name: Test Flutter against the release DLL
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'build/windows/x64/runner/Release/musha_c2pa.dll')) {
+            throw 'Release DLL missing from the app bundle'
+          }
+          flutter test
       - name: Validate and package
         shell: pwsh
         run: scripts/package-windows.ps1

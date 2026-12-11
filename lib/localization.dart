@@ -15,6 +15,7 @@ String tr(BuildContext context, String text) {
         'RAWファイルに有効な埋め込みJPEGプレビューがありません。',
     'Some information was unavailable.': '一部の情報を取得できませんでした。',
     'Images': '画像',
+    'Could not list images in this folder.': 'フォルダー内の画像を一覧できませんでした。',
     'Previous image': '前の画像',
     'Next image': '次の画像',
     'Allow': '許可',

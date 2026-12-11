@@ -162,66 +162,60 @@ fn decode_psd(data: &[u8]) -> Result<RgbaImage, String> {
     let compression = r.u16()?;
     let bytes_per_sample = (depth / 8) as usize;
     let row_bytes = width * bytes_per_sample;
-    let plane = row_bytes * height;
     // Only the color channels and the first extra (alpha) channel are used.
+    // Decode one row at a time directly into the output to avoid retaining
+    // full-size channel planes alongside the RGBA image.
     let used = channels.min(color_channels + 1);
-    let mut planes: Vec<Vec<u8>> = Vec::with_capacity(used);
-    match compression {
-        0 => {
-            for _ in 0..used {
-                planes.push(r.take(plane)?.to_vec());
-            }
-        }
+    let counts = match compression {
+        0 => None,
         1 => {
-            let rows = height
-                .checked_mul(channels)
+            let entry_bytes = if psb { 4 } else { 2 };
+            let table_bytes = height.checked_mul(channels)
+                .and_then(|rows| rows.checked_mul(entry_bytes))
                 .ok_or("PSD is too large")?;
-            let mut counts = Vec::with_capacity(rows.min(1 << 20));
-            for _ in 0..rows {
-                counts.push(if psb { r.u32()? as usize } else { r.u16()? as usize });
-            }
-            for c in 0..used {
-                let mut out = Vec::with_capacity(plane);
-                for y in 0..height {
-                    let packed = r.take(counts[c * height + y])?;
-                    unpack_bits(packed, row_bytes, &mut out)?;
-                }
-                planes.push(out);
-            }
+            Some(r.take(table_bytes)?)
         }
         _ => return Err(format!("unsupported PSD compression {compression}")),
-    }
-
-    let sample = |p: &Vec<u8>, i: usize| -> u8 {
-        if bytes_per_sample == 1 {
-            p[i]
-        } else {
-            p[i * 2] // high byte of big-endian 16-bit
-        }
     };
-    let has_alpha = used > color_channels;
     let mut image = RgbaImage::new(width as u32, height as u32);
-    for (i, px) in image.pixels_mut().enumerate() {
-        let a = if has_alpha { sample(&planes[color_channels], i) } else { 255 };
-        px.0 = match color_channels {
-            1 => {
-                let v = sample(&planes[0], i);
-                [v, v, v, a]
+    let mut row = Vec::new();
+    for c in 0..used {
+        for y in 0..height {
+            let samples = if let Some(counts) = counts {
+                let entry_bytes = if psb { 4 } else { 2 };
+                let offset = (c * height + y) * entry_bytes;
+                let count = if psb {
+                    u32::from_be_bytes(counts[offset..offset + 4].try_into().unwrap()) as usize
+                } else {
+                    u16::from_be_bytes(counts[offset..offset + 2].try_into().unwrap()) as usize
+                };
+                row.clear();
+                unpack_bits(r.take(count)?, row_bytes, &mut row)?;
+                row.as_slice()
+            } else {
+                r.take(row_bytes)?
+            };
+            for x in 0..width {
+                // The high byte is the 8-bit approximation of a 16-bit sample.
+                let value = samples[x * bytes_per_sample];
+                let px = image.get_pixel_mut(x as u32, y as u32);
+                if c == color_channels {
+                    px.0[3] = value;
+                } else if color_channels == 1 {
+                    px.0[..3].fill(value);
+                } else if color_channels == 4 && c == 3 {
+                    // PSD stores CMYK inverted. Approximate without a profile.
+                    for component in &mut px.0[..3] {
+                        *component = (*component as u32 * value as u32 / 255) as u8;
+                    }
+                } else {
+                    px.0[c] = value;
+                }
+                if c == 0 {
+                    px.0[3] = 255;
+                }
             }
-            3 => [
-                sample(&planes[0], i),
-                sample(&planes[1], i),
-                sample(&planes[2], i),
-                a,
-            ],
-            _ => {
-                // PSD stores CMYK inverted (0 = full ink). Naive conversion
-                // without a color profile, as an approximate preview.
-                let k = sample(&planes[3], i) as u32;
-                let ch = |p: &Vec<u8>| (sample(p, i) as u32 * k / 255) as u8;
-                [ch(&planes[0]), ch(&planes[1]), ch(&planes[2]), a]
-            }
-        };
+        }
     }
     Ok(image)
 }
@@ -316,6 +310,36 @@ mod tests {
         let cmyk = psd(1, 1, 4, 4, false, &[vec![255], vec![0], vec![255], vec![255]]);
         let img = decode_png(&decode_preview(&cmyk, Kind::Psd, 10).unwrap());
         assert_eq!(img.get_pixel(0, 0).0, [255, 0, 255, 255]);
+    }
+
+    #[test]
+    fn psd_16_bit_rows_and_extra_channels() {
+        // Two 16-bit pixels per channel; low bytes must not affect output.
+        let planes = vec![
+            vec![10, 99, 20, 88], vec![30, 77, 40, 66],
+            vec![50, 55, 60, 44], vec![70, 33, 80, 22],
+            vec![90, 11, 100, 0],
+        ];
+        for rle in [false, true] {
+            // The fixture's width also controls its RLE row length.
+            let mut data = psd(4, 1, 3, 5, rle, &planes);
+            data[18..22].copy_from_slice(&2u32.to_be_bytes());
+            data[22..24].copy_from_slice(&16u16.to_be_bytes());
+            let img = decode_psd(&data).unwrap();
+            assert_eq!(img.get_pixel(0, 0).0, [10, 30, 50, 70]);
+            assert_eq!(img.get_pixel(1, 0).0, [20, 40, 60, 80]);
+        }
+    }
+
+    #[test]
+    fn psd_rle_rejects_overlong_row() {
+        let mut data = psd(2, 1, 1, 1, true, &[vec![1, 2]]);
+        // Change the PackBits literal run to three bytes.
+        let last = data.len() - 3;
+        data[last] = 2;
+        data.push(3);
+        data[last - 1] = 4;
+        assert!(decode_psd(&data).is_err());
     }
 
     #[test]

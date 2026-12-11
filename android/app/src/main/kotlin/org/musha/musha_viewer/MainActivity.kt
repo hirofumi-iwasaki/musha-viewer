@@ -106,6 +106,12 @@ class MainActivity : FlutterActivity() {
             result.success(uri.toString())
             return
         }
+        val document = pendingDocument
+        pendingDocument = null
+        if (document != null && treeFolderFor(document, uri) == null) {
+            result.success(null)
+            return
+        }
         try {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             trimPersistedTrees()
@@ -113,11 +119,7 @@ class MainActivity : FlutterActivity() {
         }
         // The Dart side asked for the folder of a document; report that
         // document back when the chosen tree covers it, so it can retry.
-        val document = pendingDocument
-        pendingDocument = null
-        result.success(
-            if (document != null && treeFolderFor(document, uri) != null) document.toString() else uri.toString(),
-        )
+        result.success((document ?: uri).toString())
     }
 
     /** Keeps the number of persisted grants below the platform limit. */
@@ -161,7 +163,10 @@ class MainActivity : FlutterActivity() {
             main.post {
                 outcome.fold(
                     { if (it === NotImplemented) result.notImplemented() else result.success(it) },
-                    { result.error("content_error", it.message ?: it.toString(), null) },
+                    {
+                        val code = if (it is SecurityException) "folder_denied" else "content_error"
+                        result.error(code, it.message ?: it.toString(), null)
+                    },
                 )
             }
         }
@@ -200,7 +205,7 @@ class MainActivity : FlutterActivity() {
                 var position = offset
                 while (buffer.hasRemaining()) {
                     val read = channel.read(buffer, position)
-                    if (read < 0) break
+                    if (read <= 0) break
                     position += read
                 }
                 return buffer.array().copyOf(buffer.position())

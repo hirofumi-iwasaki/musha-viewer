@@ -90,6 +90,7 @@ final class DocumentAccess: NSObject, UIDocumentPickerDelegate {
   private var activeFile: URL?
   private var pending: FlutterResult?
   private var pickingFolder = false
+  private var requestedDirectory: String?
 
   func register(with messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(name: "musha_viewer/folder_access", binaryMessenger: messenger)
@@ -184,17 +185,28 @@ final class DocumentAccess: NSObject, UIDocumentPickerDelegate {
     }
     pending = result
     pickingFolder = folder
+    requestedDirectory = folder ? initialDirectory : nil
     presenter.present(picker, animated: true)
   }
 
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
     guard let result = pending else { return }
     pending = nil
+    let requestedDirectory = self.requestedDirectory
+    self.requestedDirectory = nil
     guard let url = urls.first else {
       result(nil)
       return
     }
     if pickingFolder {
+      if let requestedDirectory = requestedDirectory {
+        let selected = url.standardizedFileURL.pathComponents
+        let requested = URL(fileURLWithPath: requestedDirectory, isDirectory: true).standardizedFileURL.pathComponents
+        guard requested.starts(with: selected) else {
+          result(nil)
+          return
+        }
+      }
       activate(url)
       remember(url)
     } else {
@@ -212,6 +224,7 @@ final class DocumentAccess: NSObject, UIDocumentPickerDelegate {
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
     pending?(nil)
     pending = nil
+    requestedDirectory = nil
   }
 
   private static func topViewController() -> UIViewController? {
@@ -229,10 +242,10 @@ final class DocumentAccess: NSObject, UIDocumentPickerDelegate {
   /// False for iCloud Drive items that are not downloaded, so adjacent-image
   /// prefetching does not start downloads.
   private func isAvailableOffline(_ path: String?) -> Bool {
-    guard let path = path else { return true }
+    guard let path = path else { return false }
     let url = URL(fileURLWithPath: path)
-    guard let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]),
-          values.isUbiquitousItem == true else { return true }
+    guard let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]) else { return false }
+    guard values.isUbiquitousItem == true else { return true }
     return values.ubiquitousItemDownloadingStatus == .current
   }
 }

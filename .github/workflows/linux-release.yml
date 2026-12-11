@@ -41,7 +41,7 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             ca-certificates curl git unzip xz-utils zip build-essential clang cmake \
-            ninja-build pkg-config libgtk-3-dev liblzma-dev python3 file binutils jq gh
+            ninja-build pkg-config libgtk-3-dev liblzma-dev python3 file binutils xvfb xauth xdotool libgl1-mesa-dri libegl-mesa0 libgles2 jq gh
           git config --global --add safe.directory '*'
       - name: Validate published release and version
         id: release
@@ -97,6 +97,8 @@ jobs:
         run: flutter test
       - name: Validate and package
         run: scripts/package-linux.sh
+      - name: Launch both extracted packages under Xvfb
+        run: scripts/smoke-linux.sh
       - name: Attach assets to published release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -18,7 +18,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  signing:
+    runs-on: ubuntu-24.04
+    permissions: {}
+    outputs:
+      ready: ${{ steps.keys.outputs.ready }}
+    steps:
+      - name: Check release signing availability
+        id: keys
+        env:
+          READY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' }}
+        run: |
+          echo "ready=$READY" >> "$GITHUB_OUTPUT"
+          if [ "$READY" != true ]; then
+            echo "::warning::Android signing is not configured. No APK will be published."
+          fi
   android:
+    needs: signing
+    if: needs.signing.outputs.ready == 'true'
     name: Android arm64 release APK
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -54,6 +71,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.47.4'
@@ -83,6 +101,7 @@ jobs:
             echo "Release signing secrets are not configured; refusing to publish a debug-signed APK." >&2
             exit 1
           fi
+          umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           {
             echo "storeFile=$RUNNER_TEMP/release.jks"
@@ -101,6 +120,18 @@ jobs:
           mkdir -p dist
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/musha-viewer-android-arm64.apk
           scripts/check-android-apk.sh dist/musha-viewer-android-arm64.apk
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          certs="$("$tools/apksigner" verify --print-certs dist/musha-viewer-android-arm64.apk)"
+          actual="$(awk '/^Signer #1 certificate SHA-256 digest:/ {print $NF}' <<< "$certs")"
+          expected="$(keytool -exportcert -alias "$KEY_ALIAS" -keystore "$RUNNER_TEMP/release.jks" -storepass:env KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)"
+          test "$actual" = "$expected"
+          if grep -qi 'CN=Android Debug' <<< "$certs"; then exit 1; fi
+        env:
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      - name: Remove signing material
+        if: always()
+        run: |
           rm -f android/key.properties "$RUNNER_TEMP/release.jks"
       - name: Attach asset to published release
         env:

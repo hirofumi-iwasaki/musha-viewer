@@ -64,7 +64,7 @@ class DocumentPicker {
   /// Whether reading [path] avoids a cloud download (iCloud Drive).
   static Future<bool> isAvailableOffline(String path) async =>
       await _channel.invokeMethod<bool>('isAvailableOffline', {'path': path}) ??
-      true;
+      false;
 }
 
 /// Whether granting [granted] gives access to [directory].

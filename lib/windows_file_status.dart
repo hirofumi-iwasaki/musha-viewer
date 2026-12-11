@@ -33,7 +33,9 @@ Future<bool> windowsAvailableOffline(String path) async {
           );
   final native = path.toNativeUtf16();
   try {
-    return !isCloudPlaceholderAttributes(getFileAttributes(native));
+    final attributes = getFileAttributes(native);
+    return attributes != _invalidFileAttributes &&
+        !isCloudPlaceholderAttributes(attributes);
   } finally {
     calloc.free(native);
   }

@@ -146,7 +146,7 @@ class LocalSourceAccess extends SourceAccess {
     try {
       return await check(id);
     } catch (_) {
-      return true;
+      return false;
     }
   }
 }

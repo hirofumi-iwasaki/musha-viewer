@@ -47,7 +47,9 @@ class _RoutingService extends ViewerService {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final library = File(
-    Platform.isMacOS
+    Platform.isWindows
+        ? 'build/windows/x64/runner/Release/musha_c2pa.dll'
+        : Platform.isMacOS
         ? 'native/c2pa/target/macos/libmusha_c2pa.dylib'
         : 'native/c2pa/target/release/libmusha_c2pa.so',
   ).absolute;
@@ -64,7 +66,9 @@ void main() {
       expect(_be32(png, 16), 3);
       expect(_be32(png, 20), 2);
     },
-    skip: !(Platform.isLinux || Platform.isMacOS) || !library.existsSync()
+    skip:
+        !Platform.isWindows &&
+            (!(Platform.isLinux || Platform.isMacOS) || !library.existsSync())
         ? 'Build the native library first'
         : false,
   );
@@ -81,7 +85,9 @@ void main() {
         throwsFormatException,
       );
     },
-    skip: !(Platform.isLinux || Platform.isMacOS) || !library.existsSync()
+    skip:
+        !Platform.isWindows &&
+            (!(Platform.isLinux || Platform.isMacOS) || !library.existsSync())
         ? 'Build the native library first'
         : false,
   );
