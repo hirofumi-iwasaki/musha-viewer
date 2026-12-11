@@ -47,6 +47,26 @@ class FolderAccess {
   }
 }
 
+/// Opening files and reporting cloud availability on mobile platforms, where
+/// the system document picker must hand out the original (not a copy) so its
+/// folder can be used for previous/next navigation.
+class DocumentPicker {
+  static const _channel = MethodChannel('musha_viewer/folder_access');
+
+  /// Whether files are opened through the native picker.
+  static bool get isNative => Platform.isIOS || Platform.isAndroid;
+
+  /// Returns the picked file's path (iOS) or URI (Android), or null when
+  /// cancelled.
+  static Future<String?> openFile(Iterable<String> extensions) => _channel
+      .invokeMethod<String>('openFile', {'extensions': extensions.toList()});
+
+  /// Whether reading [path] avoids a cloud download (iCloud Drive).
+  static Future<bool> isAvailableOffline(String path) async =>
+      await _channel.invokeMethod<bool>('isAvailableOffline', {'path': path}) ??
+      true;
+}
+
 /// Whether granting [granted] gives access to [directory].
 ///
 /// Platform URIs (Android `content://`) are matched by the native side, which
