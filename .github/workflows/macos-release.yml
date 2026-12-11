@@ -101,4 +101,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
-        run: gh release upload "$RELEASE_TAG" dist/musha-viewer-macos-27-arm64-test.zip --clobber
+        run: gh release upload "$RELEASE_TAG" dist/musha-viewer-macos-arm64.zip --clobber
