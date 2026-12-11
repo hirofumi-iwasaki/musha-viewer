@@ -7,6 +7,7 @@ import 'package:musha_viewer/directory_navigation.dart';
 import 'package:musha_viewer/folder_access.dart';
 import 'package:musha_viewer/raw_preview.dart';
 import 'package:musha_viewer/source_access.dart';
+import 'package:musha_viewer/windows_file_status.dart';
 
 class _MemoryAccess extends SourceAccess {
   _MemoryAccess(this.files);
@@ -147,6 +148,14 @@ void main() {
     } finally {
       await dir.delete(recursive: true);
     }
+  });
+
+  test('Windows cloud placeholders are detected from attributes', () {
+    expect(isCloudPlaceholderAttributes(0x20), isFalse); // archive
+    expect(isCloudPlaceholderAttributes(0x400020), isTrue);
+    expect(isCloudPlaceholderAttributes(0x40000), isTrue);
+    expect(isCloudPlaceholderAttributes(0x1000), isTrue);
+    expect(isCloudPlaceholderAttributes(0xFFFFFFFF), isFalse);
   });
 
   test('samePath ignores separators and case only on Windows', () {

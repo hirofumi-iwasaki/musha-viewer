@@ -1,0 +1,80 @@
+name: Windows release asset
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag (for retry)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  windows-x64:
+    name: Windows 11 x64 release asset
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - name: Validate published release and version
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PYTAG'
+          import os, re, sys
+          tag = os.environ['RELEASE_TAG']
+          match = re.fullmatch(r'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?', tag)
+          if not match or (match.group(4) and any(p.isdigit() and len(p) > 1 and p.startswith('0') for p in match.group(4).split('.'))):
+              sys.exit('Expected a valid vMAJOR.MINOR.PATCH tag, optionally with a prerelease suffix')
+          version = tuple(map(int, match.group(1, 2, 3)))
+          if version < (0, 3, 0) or (version == (0, 3, 0) and match.group(4)):
+              sys.exit('Windows release assets start at v0.3.0')
+          PYTAG
+          gh release view "$RELEASE_TAG" --json tagName,isDraft --jq '.tagName, .isDraft' > release-check.txt
+          test "$(sed -n '1p' release-check.txt)" = "$RELEASE_TAG"
+          test "$(sed -n '2p' release-check.txt)" = false
+          printf 'tag=%s\n' "$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.4'
+          channel: stable
+          cache: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1'
+          targets: x86_64-pc-windows-msvc
+      - name: Analyze and test native library
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze
+          cargo test --locked --manifest-path native/c2pa/Cargo.toml
+      - name: Build
+        run: flutter build windows --release
+      - name: Test Flutter
+        run: flutter test
+      - name: Validate and package
+        shell: pwsh
+        run: scripts/package-windows.ps1
+      - name: Attach asset to published release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: gh release upload "$RELEASE_TAG" dist/musha-viewer-windows-x64.zip --clobber
