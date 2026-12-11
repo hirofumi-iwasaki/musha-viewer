@@ -19,12 +19,25 @@ import 'localization.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'content_access.dart';
 import 'settings.dart';
+import 'source_access.dart';
+import 'windows_file_status.dart';
 import 'viewer_controller.dart';
 export 'viewer_controller.dart';
 
+/// Android documents, registered at startup.
+final contentAccess = ContentSourceAccess();
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isWindows) {
+    LocalSourceAccess.offlineCheck = windowsAvailableOffline;
+  } else if (Platform.isIOS) {
+    LocalSourceAccess.offlineCheck = DocumentPicker.isAvailableOffline;
+  } else if (Platform.isAndroid) {
+    SourceAccess.register(contentAccess);
+  }
   await FolderAccess.restore();
   SettingsStore settings;
   try {
@@ -40,6 +53,10 @@ Future<void> main() async {
     settings.warning = 'Settings are unavailable: $error';
   }
   var windowReady = false;
+  if (!isDesktop) {
+    runApp(ViewerApp(settings: settings));
+    return;
+  }
   try {
     await windowManager.ensureInitialized();
     await windowManager.setPreventClose(true);
@@ -56,7 +73,44 @@ Future<void> main() async {
   runApp(ViewerApp(settings: settings, windowReady: windowReady));
 }
 
+/// Desktop platforms manage windows with `window_manager`; mobile platforms
+/// have no application-controlled windows.
+/// Fonts tried on Linux, per character, after the theme font (Roboto, which
+/// desktops rarely install). Common Latin UI fonts come first so English text
+/// keeps its usual look; the CJK fonts cover the Japanese UI, which Flutter's
+/// own fallback can leave as boxes.
+const linuxFontFallback = [
+  'Ubuntu',
+  'Cantarell',
+  'Noto Sans',
+  'DejaVu Sans',
+  'Noto Sans CJK JP',
+  'Noto Sans JP',
+  'IPAexGothic',
+  'IPAGothic',
+  'TakaoGothic',
+  'VL Gothic',
+  'Droid Sans Fallback',
+];
+
+List<String>? get platformFontFallback =>
+    Platform.isLinux ? linuxFontFallback : null;
+
+bool get isDesktop =>
+    Platform.isMacOS || Platform.isWindows || Platform.isLinux;
+
+/// Wayland compositors do not let clients read or set window positions.
+bool get windowPositionSupported =>
+    !Platform.isLinux ||
+    (Platform.environment['WAYLAND_DISPLAY'] ?? '').isEmpty;
+
 Future<void> restoreWindow(ViewerSettings settings) async {
+  if (!windowPositionSupported) {
+    await windowManager.setSize(Size(settings.width, settings.height));
+    if (settings.maximized) await windowManager.maximize();
+    await windowManager.show();
+    return;
+  }
   final displays = await screenRetriever.getAllDisplays();
   if (displays.isNotEmpty) {
     final requested = Rect.fromLTWH(
@@ -134,7 +188,11 @@ class ViewerApp extends StatefulWidget {
 class _ViewerAppState extends State<ViewerApp> with WindowListener {
   late final SettingsStore settings =
       widget.settings ??
-      SettingsStore(File('/tmp/musha-viewer-test-settings.json'));
+      SettingsStore(
+        File(
+          '${Directory.systemTemp.path}${Platform.pathSeparator}musha-viewer-test-settings.json',
+        ),
+      );
   late final ViewerController controller = ViewerController(ViewerService());
   AppLifecycleListener? lifecycle;
   bool closing = false;
@@ -145,6 +203,13 @@ class _ViewerAppState extends State<ViewerApp> with WindowListener {
     if (widget.windowReady) {
       windowManager.addListener(this);
       lifecycle = registerExitHandler(prepareForQuit);
+    } else if (!isDesktop) {
+      // Mobile apps receive no exit request and may be ended while in the
+      // background, so settings are written whenever the app is hidden.
+      lifecycle = AppLifecycleListener(
+        onHide: () => unawaited(settings.flush()),
+        onPause: () => unawaited(settings.flush()),
+      );
     }
   }
 
@@ -155,8 +220,10 @@ class _ViewerAppState extends State<ViewerApp> with WindowListener {
       final bounds = await windowManager.getBounds();
       settings.value.width = bounds.width;
       settings.value.height = bounds.height;
-      settings.value.x = bounds.left;
-      settings.value.y = bounds.top;
+      if (windowPositionSupported) {
+        settings.value.x = bounds.left;
+        settings.value.y = bounds.top;
+      }
     }
     settings.changed();
   }
@@ -203,10 +270,8 @@ class _ViewerAppState extends State<ViewerApp> with WindowListener {
 
   @override
   void dispose() {
-    if (widget.windowReady) {
-      windowManager.removeListener(this);
-      lifecycle?.dispose();
-    }
+    if (widget.windowReady) windowManager.removeListener(this);
+    lifecycle?.dispose();
     settings.dispose();
     super.dispose();
   }
@@ -226,6 +291,7 @@ class _ViewerAppState extends State<ViewerApp> with WindowListener {
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff526984)),
+        fontFamilyFallback: platformFontFallback,
         useMaterial3: true,
       ),
       darkTheme: ThemeData(
@@ -233,6 +299,7 @@ class _ViewerAppState extends State<ViewerApp> with WindowListener {
           seedColor: const Color(0xff526984),
           brightness: Brightness.dark,
         ),
+        fontFamilyFallback: platformFontFallback,
         useMaterial3: true,
       ),
       themeMode: settings.value.theme,
@@ -277,6 +344,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
   final Set<int> touchPointers = {};
   bool touchGestureEligible = false;
   Size previewSize = Size.zero;
+  Offset doubleTapPosition = Offset.zero;
   bool get zoomed => (transformation.value.entry(0, 0).abs() - 1).abs() > .001;
 
   Future<String?> _selectDirectory(String? initialDirectory) =>
@@ -303,7 +371,8 @@ class _ViewerScreenState extends State<ViewerScreen> {
         !controller.directoryNeedsPermission) {
       return;
     }
-    final parent = File(path).parent.absolute.path;
+    final parent = SourceAccess.forId(path).parentOf(path);
+    if (parent == null) return;
     setState(() => activePickers++);
     try {
       final granted = await _selectDirectory(parent);
@@ -370,7 +439,11 @@ class _ViewerScreenState extends State<ViewerScreen> {
 
   late final SettingsStore settings =
       widget.settings ??
-      SettingsStore(File('/tmp/musha-viewer-test-settings.json'));
+      SettingsStore(
+        File(
+          '${Directory.systemTemp.path}${Platform.pathSeparator}musha-viewer-test-settings.json',
+        ),
+      );
   Future<void> dropped(List<DropItem> files) async {
     final request = ++selection;
     final rejection = dropRejection(files);
@@ -437,7 +510,16 @@ class _ViewerScreenState extends State<ViewerScreen> {
       );
       final file =
           await (widget.filePicker?.call() ??
-              openFile(acceptedTypeGroups: [images]));
+              (DocumentPicker.isNative
+                  ? DocumentPicker.openFile(supportedImageExtensions)
+                        .then((path) async {
+                          if (path == null) return null;
+                          if (contentAccess.handles(path)) {
+                            await contentAccess.prepare(path);
+                          }
+                          return XFile(path);
+                        })
+                  : openFile(acceptedTypeGroups: [images])));
       if (file != null && mounted && request == selection) {
         transformation.value = Matrix4.identity();
         unawaited(widget.controller.open(file.path));
@@ -513,19 +595,32 @@ class _ViewerScreenState extends State<ViewerScreen> {
                 onPressed: c.canNext ? () => navigate(true) : null,
                 icon: const Icon(Icons.chevron_right),
               ),
-              TextButton.icon(
-                onPressed: picking ? null : pick,
-                icon: const Icon(Icons.folder_open),
-                label: Text(tr(context, 'Open image')),
-              ),
+              if (compact)
+                IconButton(
+                  tooltip: tr(context, 'Open image'),
+                  onPressed: picking ? null : pick,
+                  icon: const Icon(Icons.folder_open),
+                )
+              else
+                TextButton.icon(
+                  onPressed: picking ? null : pick,
+                  icon: const Icon(Icons.folder_open),
+                  label: Text(tr(context, 'Open image')),
+                ),
               IconButton(
                 tooltip: tr(context, 'Toggle inspector'),
                 onPressed: () {
+                  if (inspectorAsSheet) {
+                    unawaited(_showInspectorSheet(c));
+                    return;
+                  }
                   settings.value.inspectorVisible =
                       !settings.value.inspectorVisible;
                   settings.changed();
                 },
-                icon: const Icon(Icons.view_sidebar),
+                icon: Icon(
+                  inspectorAsSheet ? Icons.info_outline : Icons.view_sidebar,
+                ),
               ),
               PopupMenuButton<ThemeMode>(
                 tooltip: tr(context, 'Appearance'),
@@ -541,91 +636,137 @@ class _ViewerScreenState extends State<ViewerScreen> {
                     ),
                 ],
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: compact ? 4 : 12),
             ],
           ),
-          body: DropTarget(
-            onDragEntered: (_) => setState(() => dragging = true),
-            onDragExited: (_) => setState(() => dragging = false),
-            onDragDone: (details) {
-              setState(() => dragging = false);
-              unawaited(dropped(details.files));
-            },
-            child: Stack(
-              children: [
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final preview = _preview(c);
-                    final inspector = _inspector(c);
-                    if (!settings.value.inspectorVisible) return preview;
-                    return constraints.maxWidth < 650
-                        ? Column(
-                            children: [
-                              Expanded(child: preview),
-                              SizedBox(
-                                height: constraints.maxHeight * .42,
-                                child: inspector,
-                              ),
-                            ],
-                          )
-                        : Row(
-                            children: [
-                              Expanded(child: preview),
-                              MouseRegion(
-                                cursor: SystemMouseCursors.resizeColumn,
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onHorizontalDragUpdate: (details) {
-                                    setState(() {
-                                      settings.value.inspectorWidth =
-                                          (settings.value.inspectorWidth -
-                                                  details.delta.dx)
-                                              .clamp(
-                                                240,
-                                                (constraints.maxWidth - 200)
-                                                    .clamp(240, 1000),
-                                              );
-                                      settings.changed();
-                                    });
-                                  },
-                                  child: const SizedBox(width: 8),
+          // Keep content clear of the home indicator and rounded corners.
+          body: SafeArea(
+            top: false,
+            child: DropTarget(
+              onDragEntered: (_) => setState(() => dragging = true),
+              onDragExited: (_) => setState(() => dragging = false),
+              onDragDone: (details) {
+                setState(() => dragging = false);
+                unawaited(dropped(details.files));
+              },
+              child: Stack(
+                children: [
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final preview = _preview(c);
+                      final inspector = _inspector(c);
+                      if (!settings.value.inspectorVisible ||
+                          inspectorAsSheet) {
+                        return preview;
+                      }
+                      return constraints.maxWidth < 650
+                          ? Column(
+                              children: [
+                                Expanded(child: preview),
+                                SizedBox(
+                                  height: constraints.maxHeight * .42,
+                                  child: inspector,
                                 ),
-                              ),
-                              SizedBox(
-                                width: settings.value.inspectorWidth.clamp(
-                                  240,
-                                  constraints.maxWidth - 200,
+                              ],
+                            )
+                          : Row(
+                              children: [
+                                Expanded(child: preview),
+                                MouseRegion(
+                                  cursor: SystemMouseCursors.resizeColumn,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onHorizontalDragUpdate: (details) {
+                                      setState(() {
+                                        settings.value.inspectorWidth =
+                                            (settings.value.inspectorWidth -
+                                                    details.delta.dx)
+                                                .clamp(
+                                                  240,
+                                                  (constraints.maxWidth - 200)
+                                                      .clamp(240, 1000),
+                                                );
+                                        settings.changed();
+                                      });
+                                    },
+                                    // Wider on touch screens so it can be grabbed.
+                                    child: SizedBox(width: isDesktop ? 8 : 20),
+                                  ),
                                 ),
-                                child: inspector,
+                                SizedBox(
+                                  width: settings.value.inspectorWidth.clamp(
+                                    240,
+                                    constraints.maxWidth - 200,
+                                  ),
+                                  child: inspector,
+                                ),
+                              ],
+                            );
+                    },
+                  ),
+                  if (dragging)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: ColoredBox(
+                          color: Color(0x88526984),
+                          child: Center(
+                            child: Text(
+                              tr(context, 'Drop one image'),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 28,
                               ),
-                            ],
-                          );
-                  },
-                ),
-                if (dragging)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: ColoredBox(
-                        color: Color(0x88526984),
-                        child: Center(
-                          child: Text(
-                            tr(context, 'Drop one image'),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 28,
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       );
     },
   );
+
+  /// Phones show the inspector as a bottom sheet instead of a split view.
+  bool get inspectorAsSheet =>
+      !isDesktop && MediaQuery.sizeOf(context).width < 650;
+
+  /// Compact toolbar for narrow screens.
+  bool get compact => MediaQuery.sizeOf(context).width < 600;
+
+  Future<void> _showInspectorSheet(ViewerController c) => showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (_) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: .55,
+      minChildSize: .25,
+      maxChildSize: .95,
+      builder: (_, _) =>
+          ListenableBuilder(listenable: c, builder: (_, _) => _inspector(c)),
+    ),
+  );
+
+  /// Double tap or double click zooms in around the point, or back to fit.
+  void _toggleZoom(Offset focus) {
+    if (zoomed) {
+      setState(() => transformation.value = Matrix4.identity());
+      return;
+    }
+    const scale = 2.5;
+    setState(
+      () => transformation.value = Matrix4.translationValues(
+        -focus.dx * (scale - 1),
+        -focus.dy * (scale - 1),
+        0,
+      ).multiplied(Matrix4.diagonal3Values(scale, scale, 1)),
+    );
+  }
 
   Widget _preview(ViewerController c) => ColoredBox(
     color: const Color(0xff20252b),
@@ -714,21 +855,26 @@ class _ViewerScreenState extends State<ViewerScreen> {
                           },
                         );
                       },
-                      child: InteractiveViewer(
-                        transformationController: transformation,
-                        panEnabled: zoomed,
-                        minScale: 0.01,
-                        maxScale: 100,
-                        onInteractionEnd: (_) => setState(() {}),
-                        child: SizedBox.expand(
-                          child: _orientedPreview(
-                            c,
-                            Image.memory(
-                              c.bytes!,
-                              fit: BoxFit.contain,
-                              errorBuilder: (_, error, _) => Text(
-                                tr(context, 'Image display failed: $error'),
-                                style: const TextStyle(color: Colors.white),
+                      child: GestureDetector(
+                        onDoubleTapDown: (details) =>
+                            doubleTapPosition = details.localPosition,
+                        onDoubleTap: () => _toggleZoom(doubleTapPosition),
+                        child: InteractiveViewer(
+                          transformationController: transformation,
+                          panEnabled: zoomed,
+                          minScale: 0.01,
+                          maxScale: 100,
+                          onInteractionEnd: (_) => setState(() {}),
+                          child: SizedBox.expand(
+                            child: _orientedPreview(
+                              c,
+                              Image.memory(
+                                c.bytes!,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, error, _) => Text(
+                                  tr(context, 'Image display failed: $error'),
+                                  style: const TextStyle(color: Colors.white),
+                                ),
                               ),
                             ),
                           ),

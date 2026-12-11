@@ -17,6 +17,36 @@ typedef _VerifyDart = Pointer<Utf8> Function(
 );
 typedef _FreeNative = Void Function(Pointer<Utf8>);
 
+/// Where each platform's package places the native verifier.
+///
+/// iOS links it statically into the app; Android loads it from the APK's
+/// native library directory by name.
+String? defaultC2paLibraryPath({String? operatingSystem, String? executable}) {
+  final os = operatingSystem ?? Platform.operatingSystem;
+  final exe = executable ?? Platform.resolvedExecutable;
+  final separator = os == 'windows' ? r'\' : '/';
+  final cut = exe.lastIndexOf(os == 'windows' ? RegExp(r'[\\/]') : '/');
+  final dir = cut < 0 ? '.' : exe.substring(0, cut);
+  switch (os) {
+    case 'macos':
+      final contents = dir.substring(0, dir.lastIndexOf('/'));
+      return '$contents/Frameworks/libmusha_c2pa.dylib';
+    case 'windows':
+      return '$dir${separator}musha_c2pa.dll';
+    case 'android':
+      return 'libmusha_c2pa.so';
+    case 'ios':
+      return null;
+    default:
+      return '$dir/lib/libmusha_c2pa.so';
+  }
+}
+
+DynamicLibrary openC2paLibrary() {
+  final path = defaultC2paLibraryPath();
+  return path == null ? DynamicLibrary.process() : DynamicLibrary.open(path);
+}
+
 Future<Map<String, dynamic>> verifyC2pa(
   Uint8List bytes,
   String name, {
@@ -32,13 +62,7 @@ Future<Map<String, dynamic>> verifyC2paOnline(
 Map<String, dynamic> _verify((Uint8List, String, String?, bool) input) {
   final library = input.$3 != null
       ? DynamicLibrary.open(input.$3!)
-      : Platform.isMacOS
-      ? DynamicLibrary.open(
-          '${File(Platform.resolvedExecutable).parent.parent.path}/Frameworks/libmusha_c2pa.dylib',
-        )
-      : DynamicLibrary.open(
-          '${File(Platform.resolvedExecutable).parent.path}/lib/libmusha_c2pa.so',
-        );
+      : openC2paLibrary();
   final verify = library.lookupFunction<_VerifyNative, _VerifyDart>(
     input.$4 ? 'musha_c2pa_verify_online' : 'musha_c2pa_verify',
   );

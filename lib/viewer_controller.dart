@@ -9,7 +9,9 @@ import 'package:flutter/services.dart';
 
 import 'c2pa.dart';
 import 'directory_navigation.dart';
+import 'native_preview.dart';
 import 'raw_preview.dart';
+import 'source_access.dart';
 
 class MetadataEntry {
   const MetadataEntry(this.group, this.key, this.value);
@@ -24,12 +26,13 @@ class ViewerService {
   static const maxRawBytes = 256 * 1024 * 1024;
 
   Future<List<MetadataEntry>> fileInfo(String path) async {
-    final stat = await File(path).stat();
-    if (stat.type != FileSystemEntityType.file) {
+    final access = SourceAccess.forId(path);
+    final stat = await access.stat(path);
+    if (!stat.isFile) {
       throw const FileSystemException('Not a regular file');
     }
     return [
-      MetadataEntry('File', 'Name', path.split(Platform.pathSeparator).last),
+      MetadataEntry('File', 'Name', access.displayName(path)),
       MetadataEntry('File', 'Size', '${stat.size} bytes'),
       MetadataEntry('File', 'Modified', stat.modified.toLocal().toString()),
     ];
@@ -42,7 +45,7 @@ class ViewerService {
   Future<Uint8List> _readBounded(String path, int limit) async {
     final builder = BytesBuilder(copy: false);
     var total = 0;
-    await for (final chunk in File(path).openRead()) {
+    await for (final chunk in SourceAccess.forId(path).openRead(path)) {
       total += chunk.length;
       if (total > limit) {
         throw FormatException(
@@ -56,20 +59,46 @@ class ViewerService {
 
   Future<RawPreview> rawPreview(String path) => extractRawPreview(path);
 
-  /// Decode the first flattened image using macOS ImageIO, where available.
-  /// Original bytes remain the input to metadata and verification.
+  /// Decode the first flattened image of TIFF, PSD and EPS (embedded TIFF).
+  /// Apple platforms use ImageIO. Elsewhere TIFF goes to the platform decoder
+  /// when one is registered (WIC, GdkPixbuf), and PSD, or TIFF without a
+  /// platform decoder, goes to the bundled Rust decoder. Returns null when
+  /// the format is not routed here. Original bytes remain the input to
+  /// metadata and verification.
   Future<Uint8List?> platformPreview(Uint8List bytes, String path) async {
-    if (!Platform.isMacOS ||
-        !RegExp(r'\.(tiff?|psd|eps)$', caseSensitive: false).hasMatch(path)) {
+    final name = previewName(path);
+    if (!RegExp(r'\.(tiff?|psd|eps)$', caseSensitive: false).hasMatch(name)) {
       return null;
     }
-    final input = RegExp(r'\.eps$', caseSensitive: false).hasMatch(path)
+    final isPsd = RegExp(r'\.psd$', caseSensitive: false).hasMatch(name);
+    final input = RegExp(r'\.eps$', caseSensitive: false).hasMatch(name)
         ? extractEpsTiffPreview(bytes)
         : bytes;
-    return await const MethodChannel('musha_viewer/image_preview')
-            .invokeMethod<Uint8List>('decode', input) ??
-        (throw const FormatException('No platform preview returned'));
+    final apple = Platform.isMacOS || Platform.isIOS;
+    if (apple || !isPsd) {
+      try {
+        final output = await const MethodChannel('musha_viewer/image_preview')
+            .invokeMethod<Uint8List>('decode', input);
+        if (output != null) return output;
+        if (apple) throw const FormatException('No platform preview returned');
+      } on MissingPluginException {
+        if (apple) return null;
+      } catch (_) {
+        if (apple) rethrow;
+      }
+    }
+    return nativePreview(
+      input,
+      isPsd ? NativePreviewKind.psd : NativePreviewKind.tiff,
+    );
   }
+
+  /// The bundled Rust decoder; overridable in tests.
+  Future<Uint8List> nativePreview(Uint8List bytes, NativePreviewKind kind) =>
+      decodeNativePreview(bytes, kind);
+
+  /// The file name used to choose a decoder.
+  String previewName(String path) => SourceAccess.forId(path).displayName(path);
 
   Future<Map<String, dynamic>> c2pa(Uint8List bytes, String name) =>
       verifyC2pa(bytes, name);
@@ -193,9 +222,11 @@ class ViewerController extends ChangeNotifier {
 
   Future<void> _discoverDirectory(String path, int session, int request) async {
     try {
-      final directory = await DirectoryNavigation.fromDirectory(
-        File(path).parent.path,
+      final entries = await SourceAccess.forId(path).siblings(path);
+      final directory = DirectoryNavigation(
+        entries.map((e) => e.id),
         current: path,
+        names: {for (final e in entries) e.id: e.name},
       );
       if (!_current(session) || request != _directorySession) return;
       if (directory.index < 0) {
@@ -207,9 +238,18 @@ class ViewerController extends ChangeNotifier {
       directoryStatus = null;
       notifyListeners();
       _prefetch();
-    } catch (_) {
+    } catch (error) {
       if (!_current(session) || request != _directorySession) return;
-      directoryStatus = _directoryAccessError;
+      // Only a native folder grant can resolve these permission failures.
+      // Missing files and I/O errors must never trigger the folder picker.
+      final denied =
+          error is PlatformException && error.code == 'folder_denied' ||
+          (Platform.isMacOS || Platform.isIOS) &&
+              error is FileSystemException &&
+              const {1, 13}.contains(error.osError?.errorCode);
+      directoryStatus = denied
+          ? _directoryAccessError
+          : 'Could not list images in this folder.';
       notifyListeners();
     }
   }
@@ -225,16 +265,28 @@ class ViewerController extends ChangeNotifier {
   }
 
   String? _currentPath;
-  bool _isRaw(String path) =>
-      RegExp(r'\.(dng|nef)$', caseSensitive: false).hasMatch(path);
+  bool _isRaw(String path) => RegExp(
+    r'\.(dng|nef)$',
+    caseSensitive: false,
+  ).hasMatch(SourceAccess.forId(path).displayName(path));
   Future<_CachedPreview> _loadPreview(String path) async {
-    final before = await File(path).stat();
-    if (before.type != FileSystemEntityType.file) {
+    final access = SourceAccess.forId(path);
+    if (!await access.isAvailableOffline(path)) {
+      throw const FileSystemException('Not downloaded; skipped prefetch');
+    }
+    final before = await access.stat(path);
+    if (!before.isFile) {
       throw const FileSystemException('Not a regular file');
     }
-    final raw = _isRaw(path) ? await service.rawPreview(path) : null;
+    final isRaw = _isRaw(path);
+    // Direct previews contain the whole file, so an oversized (or unknown
+    // size) file cannot fit in the cache and must not be read speculatively.
+    if (!isRaw && (before.size < 0 || before.size > _previewCache.maxBytes)) {
+      throw const FileSystemException('Too large for prefetch cache');
+    }
+    final raw = isRaw ? await service.rawPreview(path) : null;
     final data = raw?.bytes ?? await service.read(path);
-    final after = await File(path).stat();
+    final after = await access.stat(path);
     if (before.size != after.size || before.modified != after.modified) {
       throw const FileSystemException('File changed during prefetch');
     }
@@ -330,20 +382,21 @@ class ViewerController extends ChangeNotifier {
     var cached = _previewCache.get(path);
     if (cached != null) {
       try {
-        final stat = await File(path).stat();
+        final stat = await SourceAccess.forId(path).stat(path);
         if (!_current(id)) return;
-        if (stat.type != FileSystemEntityType.file ||
+        if (!stat.isFile ||
             stat.size != cached.size ||
             stat.modified != cached.modified) {
           cached = null;
         }
       } catch (_) {
+        if (!_current(id)) return;
         cached = null;
       }
     }
     _prefetch();
     previewOrientation = null;
-    name = path.split(Platform.pathSeparator).last;
+    name = SourceAccess.forId(path).displayName(path);
     bytes = null;
     fileEntries = [];
     exifEntries = [];

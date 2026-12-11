@@ -1,0 +1,107 @@
+name: Linux release assets
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag (for retry)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: linux-release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  ubuntu-26-04:
+    name: Ubuntu 26.04 ${{ matrix.label }} release assets
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            deb_arch: amd64
+            runner: ubuntu-24.04
+            label: x86-64
+          - arch: arm64
+            deb_arch: arm64
+            runner: ubuntu-24.04-arm
+            label: ARM64
+    runs-on: ${{ matrix.runner }}
+    container: ubuntu:26.04
+    timeout-minutes: 90
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git unzip xz-utils zip build-essential clang cmake \
+            ninja-build pkg-config libgtk-3-dev liblzma-dev python3 file binutils xvfb xauth xdotool libgl1-mesa-dri libegl-mesa0 libgles2 jq gh
+          git config --global --add safe.directory '*'
+      - name: Validate published release and version
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTAG'
+          import os, re, sys
+          tag = os.environ['RELEASE_TAG']
+          match = re.fullmatch(r'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?', tag)
+          if not match or (match.group(4) and any(p.isdigit() and len(p) > 1 and p.startswith('0') for p in match.group(4).split('.'))):
+              sys.exit('Expected a valid vMAJOR.MINOR.PATCH tag, optionally with a prerelease suffix')
+          version = tuple(map(int, match.group(1, 2, 3)))
+          if version < (0, 3, 0) or (version == (0, 3, 0) and match.group(4)):
+              sys.exit('Linux release assets start at v0.3.0')
+          PYTAG
+          gh release view "$RELEASE_TAG" --json tagName,isDraft --jq '.tagName, .isDraft' > release-check.txt
+          test "$(sed -n '1p' release-check.txt)" = "$RELEASE_TAG"
+          test "$(sed -n '2p' release-check.txt)" = false
+          printf 'tag=%s\n' "$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        if: matrix.arch == 'x64'
+        with:
+          flutter-version: '3.47.4'
+          channel: stable
+          cache: false
+      - name: Install Flutter (ARM64)
+        # Flutter's Linux SDK archive is x86-64 only; a git checkout fetches
+        # the Dart SDK for the host on first run.
+        if: matrix.arch == 'arm64'
+        run: |
+          git clone --depth 1 --branch 3.47.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1'
+      - name: Analyze and test native library
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze
+          cargo test --locked --manifest-path native/c2pa/Cargo.toml
+      - name: Build
+        run: flutter build linux --release
+      - name: Test Flutter and native FFI
+        run: flutter test
+      - name: Validate and package
+        run: scripts/package-linux.sh
+      - name: Launch both extracted packages under Xvfb
+        run: scripts/smoke-linux.sh
+      - name: Attach assets to published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: gh release upload "$RELEASE_TAG" "dist/musha-viewer-linux-${{ matrix.arch }}.tar.gz" dist/musha-viewer_*_${{ matrix.deb_arch }}.deb --clobber

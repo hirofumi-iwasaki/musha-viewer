@@ -13,8 +13,14 @@ c2pa = { version = "=0.91.10", default-features = false, features = ["rust_nativ
 serde_json = "1"
 reqwest = { version = "=0.12.28", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
 base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["tiff", "png"] }
 rasn = "0.28"
 rasn-ocsp = "0.28"
+
+# rustls-native-certs finds no system roots on iOS and Android, so online
+# verification there also trusts the bundled Mozilla root set.
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+reqwest = { version = "=0.12.28", default-features = false, features = ["blocking", "rustls-tls-native-roots", "rustls-tls-webpki-roots"] }
 
 [dev-dependencies]
 c2pa = { version = "=0.91.10", default-features = false, features = ["rust_native_crypto", "fetch_remote_manifests", "musha_ocsp_tests"] }

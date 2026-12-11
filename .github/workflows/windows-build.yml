@@ -1,0 +1,60 @@
+name: Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['release/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-x64:
+    name: Windows 11 x64 release
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install verified Flutter SDK
+        shell: pwsh
+        run: scripts/install-flutter-windows.ps1
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99.1'
+          targets: x86_64-pc-windows-msvc
+      - name: Check toolchain versions
+        run: |
+          flutter --version
+          rustc --version
+          cargo --version
+      - name: Install Dart dependencies and analyze
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze
+      - name: Test native library
+        run: cargo test --locked --manifest-path native/c2pa/Cargo.toml
+      - name: Build release app and native DLL
+        run: flutter build windows --release
+      - name: Test Flutter against the release DLL
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'build/windows/x64/runner/Release/musha_c2pa.dll')) {
+            throw 'Release DLL missing from the app bundle'
+          }
+          flutter test
+      - name: Validate and package
+        shell: pwsh
+        run: scripts/package-windows.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: musha-viewer-windows-x64
+          path: dist/musha-viewer-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14

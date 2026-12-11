@@ -151,6 +151,14 @@ final class FolderAccess {
         result(nil)
         return
       }
+      if let initialDirectory = initialDirectory {
+        let selected = url.standardizedFileURL.pathComponents
+        let requested = URL(fileURLWithPath: initialDirectory, isDirectory: true).standardizedFileURL.pathComponents
+        guard requested.starts(with: selected) else {
+          result(nil)
+          return
+        }
+      }
       self.activate(url)
       if let added = self.bookmark(for: url) {
         let path = url.standardizedFileURL.path

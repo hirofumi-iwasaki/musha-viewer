@@ -68,12 +68,30 @@ int naturalFilenameCompare(String a, String b) {
 
 /// A snapshot of supported files in one directory. Navigation never wraps.
 class DirectoryNavigation {
-  DirectoryNavigation(Iterable<String> paths, {String? current})
-    : paths = List.unmodifiable(
-        paths.where(isSupportedImagePath).toList()
-          ..sort(naturalFilenameCompare),
-      ) {
+  /// [names] gives display names for ids that are not file paths, such as
+  /// Android `content://` URIs. Filtering and ordering use the name.
+  DirectoryNavigation(
+    Iterable<String> paths, {
+    String? current,
+    Map<String, String>? names,
+  }) : paths = List.unmodifiable(_sorted(paths, names)) {
     _index = current == null ? -1 : this.paths.indexOf(current);
+  }
+
+  static List<String> _sorted(
+    Iterable<String> paths,
+    Map<String, String>? names,
+  ) {
+    if (names == null) {
+      return paths.where(isSupportedImagePath).toList()
+        ..sort(naturalFilenameCompare);
+    }
+    String name(String id) => names[id] ?? id;
+    return paths.where((id) => isSupportedImagePath(name(id))).toList()
+      ..sort((a, b) {
+        final order = naturalFilenameCompare(name(a), name(b));
+        return order != 0 ? order : a.compareTo(b);
+      });
   }
 
   static Future<DirectoryNavigation> fromDirectory(
