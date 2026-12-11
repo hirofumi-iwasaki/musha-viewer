@@ -122,9 +122,13 @@ jobs:
           scripts/check-android-apk.sh dist/musha-viewer-android-arm64.apk
           tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           certs="$("$tools/apksigner" verify --print-certs dist/musha-viewer-android-arm64.apk)"
-          actual="$(awk '/^Signer #1 certificate SHA-256 digest:/ {print $NF}' <<< "$certs")"
+          # Build Tools can repeat the same certificate for each APK signing scheme.
+          actual="$(awk '/^(Signer #[0-9]+|V[0-9.]+ Signer:) certificate SHA-256 digest:/ {print tolower($NF)}' <<< "$certs" | sort -u)"
           expected="$(keytool -exportcert -alias "$KEY_ALIAS" -keystore "$RUNNER_TEMP/release.jks" -storepass:env KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)"
-          test "$actual" = "$expected"
+          if [[ ! "$actual" =~ ^[a-f0-9]{64}$ || "$actual" != "$expected" ]]; then
+            echo "::error::APK must have exactly one distinct signing certificate matching the release key."
+            exit 1
+          fi
           if grep -qi 'CN=Android Debug' <<< "$certs"; then exit 1; fi
         env:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
