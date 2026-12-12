@@ -78,7 +78,9 @@ class _FilmstripState extends State<Filmstrip> with WidgetsBindingObserver {
 
   void _changed() {
     final viewer = widget.viewer;
-    if (_generation != viewer.directoryGeneration) {
+    final selectionChanged = _selected != viewer.currentPath;
+    final folderChanged = _generation != viewer.directoryGeneration;
+    if (folderChanged) {
       _generation = viewer.directoryGeneration;
       _epoch++;
       _cache.clear();
@@ -86,21 +88,20 @@ class _FilmstripState extends State<Filmstrip> with WidgetsBindingObserver {
       _metadata.clear();
       _attempted.clear();
     }
-    if (_selected != viewer.currentPath ||
+    if (folderChanged ||
+        selectionChanged ||
         _selectedBytesIdentity != identityHashCode(viewer.bytes)) {
       _selected = viewer.currentPath;
       _selectedBytesIdentity = identityHashCode(viewer.bytes);
-      if (viewer.currentPath != null && viewer.bytes != null) {
-        final key = (viewer.directoryGeneration, viewer.currentPath!, _size);
-        _cache.remove(key);
-        _metadata.remove(key);
-      }
-      // A selected image can replace an earlier placeholder or speculative decode.
+      // Recheck the source before reusing an existing thumbnail. Selecting an
+      // unchanged image should not force another decode of the full input.
       _attempted.clear();
       _epoch++;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _revealSelection());
+      if (folderChanged || selectionChanged) {
+        setState(() {});
+        WidgetsBinding.instance.addPostFrameCallback((_) => _revealSelection());
+      }
     }
-    if (mounted) setState(() {});
     _schedule();
   }
 
@@ -181,10 +182,8 @@ class _FilmstripState extends State<Filmstrip> with WidgetsBindingObserver {
           (int, DateTime)? metadata;
           final cached = _cache.get(key);
           if (cached != null) {
-            final metadata = _metadata[key];
-            if (metadata == null || entry.id == widget.viewer.currentPath) {
-              continue;
-            }
+            final previous = _metadata[key];
+            final selected = entry.id == widget.viewer.currentPath;
             final access = SourceAccess.forId(entry.id);
             SourceStat? stat;
             try {
@@ -195,12 +194,15 @@ class _FilmstripState extends State<Filmstrip> with WidgetsBindingObserver {
             if (epoch != _epoch || !mounted) continue;
             if (stat != null &&
                 stat.isFile &&
-                stat.size == metadata.$1 &&
-                stat.modified == metadata.$2) {
+                previous == (stat.size, stat.modified) &&
+                (!selected ||
+                    (_orientations[key] == widget.viewer.previewOrientation &&
+                        widget.viewer.bytes != null))) {
               continue;
             }
             _cache.remove(key);
             _metadata.remove(key);
+            _orientations.remove(key);
             setState(() {});
           }
           if (entry.id == widget.viewer.currentPath &&
