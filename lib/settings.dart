@@ -14,11 +14,12 @@ class ViewerSettings {
     this.maximized = false,
     this.inspectorWidth = 340,
     this.inspectorVisible = true,
+    this.filmstripVisible = true,
     this.theme = ThemeMode.system,
   });
   double width, height, inspectorWidth;
   double? x, y;
-  bool maximized, inspectorVisible;
+  bool maximized, inspectorVisible, filmstripVisible;
   ThemeMode theme;
   Map<String, dynamic> toJson() => {
     'schemaVersion': 1,
@@ -30,6 +31,7 @@ class ViewerSettings {
       'maximized': maximized,
     },
     'inspector': {'width': inspectorWidth, 'visible': inspectorVisible},
+    'filmstripVisible': filmstripVisible,
     'theme': theme.name,
   };
   factory ViewerSettings.fromJson(Map<String, dynamic> json) {
@@ -49,6 +51,7 @@ class ViewerSettings {
       maximized: w['maximized'] == true,
       inspectorWidth: number(i['width'], 340, 240, 1000),
       inspectorVisible: i['visible'] is bool ? i['visible'] : true,
+      filmstripVisible: json['filmstripVisible'] != false,
       theme:
           ThemeMode.values.where((e) => e.name == json['theme']).firstOrNull ??
           ThemeMode.system,

@@ -27,6 +27,11 @@ void main() {
   test('round trips settings with serialized writes', () async {
     final file = File('${temp.path}/settings.json');
     final store = SettingsStore(file);
+    expect(
+      ViewerSettings.fromJson({'schemaVersion': 1}).filmstripVisible,
+      isTrue,
+    );
+    store.value.filmstripVisible = false;
     store.value.theme = ThemeMode.dark;
     store.value.inspectorWidth = 420;
     store.value.x = -100;
@@ -34,6 +39,7 @@ void main() {
     await store.flush();
     final loaded = SettingsStore(file);
     await loaded.load();
+    expect(loaded.value.filmstripVisible, isFalse);
     expect(loaded.value.theme, ThemeMode.dark);
     expect(loaded.value.inspectorWidth, 420);
     expect(loaded.value.x, -100);

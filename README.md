@@ -2,7 +2,11 @@
 
 ## English
 
-Musha Viewer 0.3.0 is a read-only Flutter image viewer for desktop and mobile. Open one image (or drop it on desktop) to inspect a preview, file information, decoded dimensions, EXIF tags, and a C2PA verification result (offline by default). Use the inspector toggle and divider to change the layout, and the appearance menu for system, light, or dark theme. Inspector preferences and theme are saved locally; desktop window position, normal size, and maximized state are also saved. DNG and NEF can show an embedded JPEG preview; select a folder to navigate supported images in natural filename order. Fit and 100% controls are available. Video, Finder “Open With”, and file history are not implemented.
+Musha Viewer is a read-only Flutter image viewer for desktop and mobile. The 0.3.1 development branch adds a filmstrip, a shooting information summary, full screen viewing and support for opening one image from Finder on macOS. Finder integration still needs testing on a Mac. Video and file history remain outside this version.
+
+- Open an image with the file picker or drop one on the desktop window. If the folder is accessible, choose a thumbnail or use the arrow keys or horizontal swipes to browse in natural filename order. Some files show a name until opened. DNG and NEF use embedded JPEG previews.
+- The inspector shows available shooting information, file information, decoded dimensions, EXIF tags and C2PA results. Move the divider to resize it. Use Fit or 100% to adjust the preview.
+- Use **View** to toggle the filmstrip, switch themes or enter full screen. Tap or click the photo to reveal the exit button above it. Swipe down while fitted or press Esc to exit. The inspector, filmstrip and theme preferences are saved locally, along with the normal desktop window bounds and maximized state.
 
 Starting with version 1.0, versions distributed through app stores may be paid. The source code will remain publicly available.
 
@@ -46,7 +50,11 @@ flutter test
 
 ## 日本語
 
-Musha Viewer 0.3.0はデスクトップとモバイル向けの閲覧専用Flutter画像ビューアーです。画像を一つ選択するか、デスクトップでドロップすると、プレビュー、ファイル情報、デコード後の寸法、EXIF、C2PA検証結果（既定ではオフライン）を表示します。インスペクターの表示・幅とシステム／ライト／ダークのテーマを保存し、デスクトップでは通常時のウィンドウ位置・大きさと最大化状態も保存します。DNG・NEFは埋め込みJPEGプレビューを表示でき、フォルダーを選ぶと対応画像をファイル名の自然順で移動できます。画面に合わせる表示と100%表示も利用できます。動画、Finderの「このアプリケーションで開く」、履歴は未実装です。
+Musha Viewer はデスクトップとモバイル向けの閲覧専用 Flutter 画像ビューアーです。0.3.1 開発版ではサムネイル一覧、撮影情報の要約、全画面表示、macOS の Finder から画像を 1 枚開く機能を追加しました。Finder 連携は Mac 実機での確認が必要です。動画とファイル履歴は今回の対象外です。
+
+- ファイル選択またはデスクトップのウィンドウへのドロップで画像を開きます。フォルダーにアクセスできる場合は、サムネイル、左右キー、左右フリックでファイル名の自然順に画像を選べます。開くまで名前だけを表示するファイルもあります。DNG・NEF は埋め込み JPEG を表示します。
+- インスペクターで取得できた撮影情報、ファイル情報、デコード後の寸法、EXIF、C2PA 検証結果を確認できます。仕切りを動かすと幅を調整できます。画像は画面に合わせる表示と 100% 表示に切り替えられます。
+- **表示**メニューでサムネイル一覧、テーマ、全画面表示を切り替えます。全画面で写真をタップまたはクリックすると、その上に終了ボタン用の領域が現れます。画面に合わせた状態で下にフリックするか、Esc キーで戻れます。インスペクター、一覧、テーマの設定と、デスクトップの通常時のウィンドウ位置・大きさ、最大化状態はローカルに保存します。
 
 1.0以降は各ストア配布版については有料にする可能性があります。ソースコードは引き続き公開します。
 
@@ -89,6 +97,7 @@ The Japanese design documents describe the broader planned product. 設計文書
 - [Metadata and C2PA / メタデータとC2PA](docs/METADATA_AND_C2PA.md)
 - [Settings and platforms / 設定とプラットフォーム](docs/SETTINGS_AND_PLATFORMS.md)
 - [Roadmap / ロードマップ](docs/ROADMAP.md)
+- [v0.3.1 design / v0.3.1 設計](docs/DESIGN_0_3_1.md)
 - [v0.3.0 delivery plan / v0.3.0 実行計画](docs/PLAN_0_3_0.md)
 - [v0.3.0 validation results / v0.3.0 検証記録](docs/IMPLEMENTATION_0_3_0.md)
 
