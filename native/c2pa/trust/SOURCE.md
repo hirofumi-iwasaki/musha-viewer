@@ -8,4 +8,4 @@ Verify the fingerprint from this directory with:
 openssl x509 -in leica-c2pa-root.pem -noout -fingerprint -sha256
 ```
 
-This anchor permits validation of Leica OCSP responder authorization. It is not a complete C2PA trust list and is not a claim that content is trusted; manifest trust verification remains disabled and the application reports trust as unknown.
+This anchor permits validation of Leica OCSP responder authorization. It is isolated from the official C2PA manifest and TSA trust lists and cannot establish an official trust chain. Those lists are pinned separately; their provenance, freshness and update procedure are documented in [README.md](README.md). A successful live OCSP check is a revocation result, independent of the official trust-list result.

@@ -9,7 +9,9 @@ import 'package:flutter/services.dart';
 
 import 'c2pa.dart';
 import 'directory_navigation.dart';
+import 'image_format.dart';
 import 'native_preview.dart';
+import 'raw_metadata.dart';
 import 'raw_preview.dart';
 import 'source_access.dart';
 
@@ -65,7 +67,8 @@ class ViewerService {
     return builder.takeBytes();
   }
 
-  Future<RawPreview> rawPreview(String path) => extractRawPreview(path);
+  Future<RawPreview> rawPreview(String path) =>
+      extractRawPreview(path, validate: _validatePreview);
 
   /// Decode the first flattened image of TIFF, PSD and EPS (embedded TIFF).
   /// Apple platforms use ImageIO. Elsewhere TIFF goes to the platform decoder
@@ -75,6 +78,11 @@ class ViewerService {
   /// metadata and verification.
   Future<Uint8List?> platformPreview(Uint8List bytes, String path) async {
     final name = previewName(path);
+    // Use the same bounded decoder on every OS, including devices with a
+    // system codec that would silently render a frame of an AVIF sequence.
+    if (ImageFormat.fromName(name) == ImageFormat.avif) {
+      return nativePreview(bytes, NativePreviewKind.avif);
+    }
     if (!RegExp(r'\.(tiff?|psd|eps)$', caseSensitive: false).hasMatch(name)) {
       return null;
     }
@@ -113,6 +121,19 @@ class ViewerService {
 
   Future<Map<String, dynamic>> c2paOnline(Uint8List bytes, String name) =>
       verifyC2paOnline(bytes, name);
+
+  Future<List<MetadataEntry>> originalMetadata(
+    Uint8List bytes,
+    ImageFormat? format,
+  ) {
+    if (format != null &&
+        (format.raw || format == ImageFormat.avif) &&
+        format != ImageFormat.dng &&
+        format != ImageFormat.nef) {
+      return compute(extractRawMetadata, (bytes, format));
+    }
+    return exif(bytes);
+  }
 
   Future<List<MetadataEntry>> exif(Uint8List bytes) =>
       compute(_extractExif, bytes);
@@ -253,10 +274,7 @@ class ViewerController extends ChangeNotifier {
     if (_disposed || generation != _directoryGeneration || entry == null) {
       return null;
     }
-    if (!RegExp(
-      r'\.(jpe?g|png|gif|webp|bmp|dng|nef)$',
-      caseSensitive: false,
-    ).hasMatch(entry.name)) {
+    if (ImageFormat.fromName(entry.name)?.prefetchThumbnail != true) {
       return null;
     }
     try {
@@ -393,10 +411,9 @@ class ViewerController extends ChangeNotifier {
   }
 
   String? _currentPath;
-  bool _isRaw(String path) => RegExp(
-    r'\.(dng|nef)$',
-    caseSensitive: false,
-  ).hasMatch(SourceAccess.forId(path).displayName(path));
+  ImageFormat? _format(String path) =>
+      ImageFormat.fromName(SourceAccess.forId(path).displayName(path));
+
   Future<_CachedPreview> _loadPreview(String path) async {
     final access = SourceAccess.forId(path);
     if (!await access.isAvailableOffline(path)) {
@@ -406,7 +423,8 @@ class ViewerController extends ChangeNotifier {
     if (!before.isFile) {
       throw const FileSystemException('Not a regular file');
     }
-    final isRaw = _isRaw(path);
+    final format = _format(path);
+    final isRaw = format?.raw == true;
     // Direct previews contain the whole file, so an oversized (or unknown
     // size) file cannot fit in the cache and must not be read speculatively.
     if (!isRaw && (before.size < 0 || before.size > _previewCache.maxBytes)) {
@@ -421,13 +439,30 @@ class ViewerController extends ChangeNotifier {
     return _CachedPreview(data, raw, after.size, after.modified);
   }
 
+  // Don't retain a converted image as an original snapshot, or run costly
+  // AVIF conversions on behalf of an adjacent thumbnail.
+  Future<void> _avifWork = Future.value();
+
+  Future<Uint8List?> _convertAvif(Uint8List data, String path, int id) {
+    final conversion = _avifWork.then((_) async {
+      if (!_current(id)) return null;
+      return service.platformPreview(data, path);
+    });
+    _avifWork = conversion.then<void>((_) {}, onError: (Object _) {});
+    return conversion;
+  }
+
   void _prefetch() {
     final directory = _directory;
     if (directory == null || loading) return;
     unawaited(
       _previewCache.prefetch([
-        if (directory.previous != null) directory.previous!,
-        if (directory.next != null) directory.next!,
+        if (directory.previous != null &&
+            _format(directory.previous!)?.prefetchThumbnail == true)
+          directory.previous!,
+        if (directory.next != null &&
+            _format(directory.next!)?.prefetchThumbnail == true)
+          directory.next!,
       ], _sharedPreview),
     );
   }
@@ -443,12 +478,13 @@ class ViewerController extends ChangeNotifier {
   String? onlineStatus;
   bool onlineVerifying = false;
   Uint8List? _onlineBytes;
-  bool get canVerifyOnline => _onlineBytes != null && !onlineVerifying;
+  bool get canVerifyOnline =>
+      !loading && _onlineBytes != null && !onlineVerifying;
 
   Future<void> verifyOnline() async {
     final snapshot = _onlineBytes;
     final currentName = name;
-    if (snapshot == null || currentName == null || onlineVerifying) return;
+    if (!canVerifyOnline || snapshot == null || currentName == null) return;
     final id = _session;
     onlineVerifying = true;
     onlineStatus = 'Online verification in progress…';
@@ -467,10 +503,10 @@ class ViewerController extends ChangeNotifier {
                   value['status'] == 'remote'
               ? 'Online check incomplete: ${value['online_error'] ?? 'Some information was unavailable.'}'
               : value['online_ocsp_status'] == 'revoked'
-              ? 'Live Leica revocation check: revoked; trust remains unknown'
+              ? 'Revocation check: revoked'
               : value['online_ocsp_status'] == 'good'
-              ? 'Live certificate revocation check passed; overall trust remains unknown'
-              : 'Requested network resources retrieved; trust and revocation remain unconfirmed';
+              ? 'Revocation check: not revoked'
+              : 'Revocation check: incomplete';
           onlineVerifying = false;
         });
       } catch (error) {
@@ -565,7 +601,8 @@ class ViewerController extends ChangeNotifier {
             );
           },
         );
-    if (_isRaw(path)) {
+    final format = ImageFormat.fromName(name!);
+    if (format?.raw == true) {
       await _openRaw(path, id, cached);
       await info;
       if (_current(id)) _prefetch();
@@ -574,25 +611,20 @@ class ViewerController extends ChangeNotifier {
     try {
       final data = cached?.bytes ?? await service.read(path);
       if (!_current(id)) return;
-      final verification = service
-          .c2pa(data, name!)
-          .then(
-            (value) {
-              _update(id, () {
-                c2paResult = value;
-                _retainOnlineSnapshot(data, value);
-                c2paStatus = 'Offline verification';
-              });
-            },
-            onError: (Object error) {
-              _update(
-                id,
-                () => c2paStatus = 'Verification unavailable: $error',
-              );
-            },
-          );
+      final verification = _verifyOriginal(data, name!).then(
+        (value) {
+          _update(id, () {
+            c2paResult = value;
+            _retainOnlineSnapshot(data, value);
+            c2paStatus = 'Offline verification';
+          });
+        },
+        onError: (Object error) {
+          _update(id, () => c2paStatus = 'Verification unavailable: $error');
+        },
+      );
       final metadata = service
-          .exif(data)
+          .originalMetadata(data, format)
           .then(
             (value) {
               _update(id, () {
@@ -610,19 +642,39 @@ class ViewerController extends ChangeNotifier {
         var preview = data;
         var converted = false;
         late ({int width, int height}) dimensions;
-        try {
-          dimensions = await _validatePreview(preview);
-        } catch (error, stack) {
-          final platformPreview = await service.platformPreview(data, path);
-          if (platformPreview == null) Error.throwWithStackTrace(error, stack);
-          preview = platformPreview;
-          dimensions = await _validatePreview(preview);
+        if (format == ImageFormat.avif) {
+          if (!format!.matchesHeader(data)) {
+            throw const FormatException(
+              'File header does not match the extension.',
+            );
+          }
+          final png = await _convertAvif(data, path, id);
+          if (!_current(id)) return;
+          if (png == null) {
+            throw const FormatException('AVIF preview unavailable.');
+          }
+          preview = png;
           converted = true;
+          dimensions = await _validatePreview(preview);
+        } else {
+          try {
+            dimensions = await _validatePreview(preview);
+          } catch (error, stack) {
+            final platformPreview = await service.platformPreview(data, path);
+            if (platformPreview == null) {
+              Error.throwWithStackTrace(error, stack);
+            }
+            preview = platformPreview;
+            dimensions = await _validatePreview(preview);
+            converted = true;
+          }
         }
         _update(id, () {
           bytes = preview;
           imageEntries = [
-            if (converted)
+            if (format == ImageFormat.avif)
+              const MetadataEntry('Image', 'Preview', 'AVIF still image')
+            else if (converted)
               const MetadataEntry(
                 'Image',
                 'Preview',
@@ -656,23 +708,88 @@ class ViewerController extends ChangeNotifier {
     if (_current(id)) _prefetch();
   }
 
+  Future<Map<String, dynamic>> _verifyOriginal(Uint8List data, String name) {
+    final format = ImageFormat.fromName(name);
+    if (format != null && format.c2paMime == null) {
+      return Future.value(const {'status': 'unsupported'});
+    }
+    return service.c2pa(data, name);
+  }
+
   Future<void> _openRaw(String path, int id, _CachedPreview? cached) async {
     // The preview is independent of whole-file verification: large RAW files
     // can still be displayed when the bounded original snapshot is unavailable.
+    final format = _format(path);
+    if (format?.c2paMime == null) {
+      c2paResult = const {'status': 'unsupported'};
+    }
+    // Range reads and the verification snapshot use independent handles.
+    // Reject the pair if the source changed during either read.
+    final access = SourceAccess.forId(path);
+    SourceStat? before;
+    try {
+      before = cached == null
+          ? await access.stat(path)
+          : SourceStat(
+              isFile: true,
+              size: cached.size,
+              modified: cached.modified,
+            );
+    } catch (_) {
+      // Some document providers can supply bytes but no file attributes.
+    }
+    if (!_current(id)) return;
+    var changed = false;
+    Future<bool> unchanged() async {
+      if (!_current(id) || changed) return false;
+      final initial = before;
+      if (initial == null || !initial.isFile) return true;
+      try {
+        final after = await access.stat(path);
+        if (after.isFile &&
+            after.size == initial.size &&
+            after.modified == initial.modified) {
+          return _current(id) && !changed;
+        }
+      } catch (_) {
+        // A previously readable file may have been moved or removed.
+      }
+      changed = true;
+      _update(id, () {
+        _previewCache.invalidate();
+        bytes = null;
+        previewOrientation = null;
+        imageEntries = [];
+        exifEntries = [];
+        fileEntries = [];
+        previewError = 'The file changed while opening. Please reopen it.';
+        exifStatus = previewError;
+        _onlineBytes = null;
+        c2paResult = null;
+        c2paStatus = previewError!;
+        loading = false;
+      });
+      return false;
+    }
+
+    void updateIfUnchanged(void Function() action) {
+      if (!changed) _update(id, action);
+    }
+
     final previousRawWork = _rawWork;
     final original = previousRawWork.catchError((Object _) {}).then((_) async {
-      if (!_current(id)) return;
+      if (!_current(id) || changed) return;
       await service
           .readRawOriginal(path)
           .then(
             (data) async {
-              if (!_current(id)) return;
+              if (!await unchanged()) return;
               await Future.wait([
                 service
-                    .exif(data)
+                    .originalMetadata(data, format)
                     .then(
                       (entries) {
-                        _update(id, () {
+                        updateIfUnchanged(() {
                           exifEntries = entries;
                           exifStatus = entries.isEmpty
                               ? 'No EXIF tags returned by the parser.'
@@ -680,33 +797,29 @@ class ViewerController extends ChangeNotifier {
                         });
                       },
                       onError: (Object error) {
-                        _update(
-                          id,
+                        updateIfUnchanged(
                           () => exifStatus = 'EXIF could not be read: $error',
                         );
                       },
                     ),
-                service
-                    .c2pa(data, name!)
-                    .then(
-                      (value) {
-                        _update(id, () {
-                          c2paResult = value;
-                          _retainOnlineSnapshot(data, value);
-                          c2paStatus = 'Offline verification of original file';
-                        });
-                      },
-                      onError: (Object error) {
-                        _update(
-                          id,
-                          () => c2paStatus = 'Verification unavailable: $error',
-                        );
-                      },
-                    ),
+                _verifyOriginal(data, name!).then(
+                  (value) {
+                    updateIfUnchanged(() {
+                      c2paResult = value;
+                      _retainOnlineSnapshot(data, value);
+                      c2paStatus = 'Offline verification of original file';
+                    });
+                  },
+                  onError: (Object error) {
+                    updateIfUnchanged(
+                      () => c2paStatus = 'Verification unavailable: $error',
+                    );
+                  },
+                ),
               ]);
             },
             onError: (Object error) {
-              _update(id, () {
+              updateIfUnchanged(() {
                 exifStatus = 'EXIF unavailable: $error';
                 c2paStatus = 'Original file verification unavailable: $error';
               });
@@ -716,9 +829,12 @@ class ViewerController extends ChangeNotifier {
     _rawWork = original;
     try {
       final preview = cached?.raw ?? await service.rawPreview(path);
-      if (!_current(id)) return;
-      final dimensions = await _validatePreview(preview.bytes);
-      _update(id, () {
+      if (!await unchanged()) {
+        await original;
+        return;
+      }
+      // rawPreview already checked the selected JPEG with the Flutter codec.
+      updateIfUnchanged(() {
         bytes = preview.bytes;
         previewOrientation = preview.hasJpegExifOrientation
             ? null
@@ -727,12 +843,14 @@ class ViewerController extends ChangeNotifier {
           MetadataEntry(
             'Image',
             'Preview source',
-            'Embedded RAW JPEG (not developed RAW)',
+            preview.width <= 512 && preview.height <= 512
+                ? 'Embedded thumbnail'
+                : 'Embedded RAW JPEG (not developed RAW)',
           ),
           MetadataEntry(
             'Image',
             'Decoded preview dimensions',
-            '${dimensions.width} × ${dimensions.height} pixels',
+            '${preview.width} × ${preview.height} pixels',
           ),
           if (preview.orientation != null)
             MetadataEntry(
@@ -751,7 +869,7 @@ class ViewerController extends ChangeNotifier {
         loading = false;
       });
     } catch (error) {
-      _update(id, () {
+      updateIfUnchanged(() {
         previewError = 'Embedded RAW preview unavailable: $error';
         loading = false;
       });

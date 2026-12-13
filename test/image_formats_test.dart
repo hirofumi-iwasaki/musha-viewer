@@ -49,12 +49,12 @@ void main() {
         controller.imageEntries.map((e) => e.value),
         contains('2 × 3 pixels'),
       );
-      expect(service.verified, same(bytes));
+      expect(service.verified, extension == 'gif' ? isNull : same(bytes));
       controller.dispose();
     });
   }
   testWidgets(
-    'flattened preview preserves original metadata and verification',
+    'flattened PSD uses original metadata and skips unsupported verification',
     (tester) async {
       final original = Uint8List.fromList([0, 1, 2]);
       final png = (await tester.runAsync(
@@ -65,7 +65,8 @@ void main() {
       await tester.runAsync(() => controller.open('image.psd'));
       expect(controller.previewError, isNull);
       expect(controller.bytes, same(png));
-      expect(service.verified, same(original));
+      expect(service.verified, isNull);
+      expect(controller.c2paVisibility, isFalse);
       expect(service.examined, same(original));
       expect(
         controller.imageEntries.map((e) => e.value),

@@ -74,10 +74,7 @@ void main() {
       expect(service.onlineNames.single, 'present.jpg');
       service.response.complete({'status': 'present', 'online_complete': true});
       await check;
-      expect(
-        controller.onlineStatus,
-        'Requested network resources retrieved; trust and revocation remain unconfirmed',
-      );
+      expect(controller.onlineStatus, 'Revocation check: incomplete');
       expect(controller.c2paResult, same(offline));
       expect(controller.onlineVerifying, isFalse);
       controller.dispose();
@@ -85,15 +82,9 @@ void main() {
   });
 
   for (final (ocsp, expected) in [
-    (
-      'good',
-      'Live certificate revocation check passed; overall trust remains unknown',
-    ),
-    ('revoked', 'Live Leica revocation check: revoked; trust remains unknown'),
-    (
-      'unknown',
-      'Requested network resources retrieved; trust and revocation remain unconfirmed',
-    ),
+    ('good', 'Revocation check: not revoked'),
+    ('revoked', 'Revocation check: revoked'),
+    ('unknown', 'Revocation check: incomplete'),
   ]) {
     testWidgets('completed online check reports $ocsp accurately', (
       tester,

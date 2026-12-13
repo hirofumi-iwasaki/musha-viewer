@@ -1,5 +1,31 @@
 # Third-party notices
 
+## AVIF decoding
+
+The AVIF decoder includes libavif 1.4.2 (Copyright 2019 Joe Drago) and
+libaom 3.15.3 (Copyright 2016 Alliance for Open Media), both under BSD
+2-Clause terms, through libavif-sys 0.18.0 and libaom-sys 0.18.1. The
+libavif sources include modified libyuv code. The complete license texts,
+libaom patent notice, and additional bundled third-party notices are in
+`native/c2pa/licenses/libavif-sys-0.18.0+libavif.1.4.2/` and
+`native/c2pa/licenses/libaom-sys-0.18.1+libaom.3.15.3/` in the Flutter assets,
+and in the native license inventory in desktop packages. Sources and exact
+provenance are recorded in each directory's SOURCE.md. The cmake 0.1.58 Rust
+build dependency is included in the native license inventory.
+
+## C2PA official trust lists
+
+The bundled C2PA Trust List and C2PA TSA Trust List are published by the
+Coalition for Content Provenance and Authenticity (C2PA) in
+[c2pa-org/conformance-public](https://github.com/c2pa-org/conformance-public/tree/4932607d0fb7355f33ed8521abaeb50d9a3b66e1/trust-list),
+licensed under [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/).
+The upstream [license](https://github.com/c2pa-org/conformance-public/blob/4932607d0fb7355f33ed8521abaeb50d9a3b66e1/LICENSE) applies.
+The original JSON and PEM files are reproduced unchanged; Musha Viewer adds
+snapshot metadata and validates the trusted certificate selection. No endorsement
+by C2PA is implied. Source commit and file hashes are in
+`native/c2pa/trust/snapshot.json`.
+
+
 The application uses Flutter 3.47.4 (BSD 3-Clause), file_selector 1.1.0 and its platform packages (BSD 3-Clause, Flutter Authors), and exif 3.3.0 (MIT, copyright 2021 bigflood). Transitive packages and exact versions are listed in pubspec.lock. Each package's LICENSE file contains its full terms and copyright notices. Flutter collects registered package licenses into the application's license registry; distributors must retain the applicable notices and review the licenses for the exact resolved build. The Flutter SDK license is available at https://github.com/flutter/flutter/blob/master/LICENSE.
 
 EXIF MIT license:

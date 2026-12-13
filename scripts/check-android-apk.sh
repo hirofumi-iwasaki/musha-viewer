@@ -8,6 +8,12 @@ ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-}}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 unzip -q "$apk" 'lib/*' -d "$work"
+# Flutter assets carry the attribution on mobile distributions.
+unzip -q "$apk" 'assets/flutter_assets/THIRD_PARTY_NOTICES.md' 'assets/flutter_assets/native/c2pa/licenses/libavif-sys-0.18.0+libavif.1.4.2/*' 'assets/flutter_assets/native/c2pa/licenses/libaom-sys-0.18.1+libaom.3.15.3/*' -d "$work"
+assets="$work/assets/flutter_assets"
+grep -q "C2PA official trust lists" "$assets/THIRD_PARTY_NOTICES.md"
+test -f "$assets/native/c2pa/licenses/libavif-sys-0.18.0+libavif.1.4.2/libavif-LICENSE"
+test -f "$assets/native/c2pa/licenses/libaom-sys-0.18.1+libaom.3.15.3/libaom-PATENTS"
 lib="$work/lib/arm64-v8a/libmusha_c2pa.so"
 test -f "$lib"
 test -f "$work/lib/arm64-v8a/libapp.so"
@@ -23,6 +29,11 @@ for symbol in musha_c2pa_verify musha_c2pa_verify_online musha_c2pa_free musha_p
   grep -qw "$symbol" <<< "$symbols" || { echo "missing $symbol" >&2; exit 1; }
 done
 "$build_tools/zipalign" -c -P 16 -v 4 "$apk" > /dev/null
+# Split arm64 APKs use Flutter's 2000 ABI offset. Keep updates installable.
+badging="$("$build_tools/aapt" dump badging "$apk")"
+version_code="$(sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" <<< "$badging")"
+echo "Android arm64 versionCode=$version_code"
+[[ "$version_code" =~ ^[0-9]+$ && "$version_code" -gt 2002 ]]
 certs="$("$build_tools/apksigner" verify --print-certs "$apk")"
 head -3 <<< "$certs"
 sha256sum "$apk"

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>Musha Viewer · 0.3.2</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--line:#36393e;--muted:#b0b6c1;--ice:#aacdfd}
+body{margin:0;background:#131518;color:#eff1f4;font:15px/1.55 system-ui,sans-serif}
+header,main,footer{width:min(980px,94%);margin:auto}
+header,nav,.heading,.brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between;padding:26px 0 20px}
+.brand{font-size:18px;font-weight:650}
+svg{display:block}
+small,footer,dt,.kicker{color:var(--muted)}
+small{font-size:13px;font-weight:400}
+button,select{font:inherit;min-height:46px;color:inherit;padding:8px 14px;background:#282c32;border:1px solid #444953;border-radius:9px;cursor:pointer;max-width:100%}
+button:hover,select:hover{background:#353b45}
+:focus-visible{outline:3px solid #97c3ff;outline-offset:3px}
+nav{padding:0 0 20px}
+nav label{color:#c5cbd5}
+.grid{display:grid;grid-template-columns:1.12fr 1fr;overflow:hidden;border:1px solid var(--line);border-radius:16px;background:#202327}
+figure{background:#0e0f11;display:flex;flex-direction:column;justify-content:center;margin:0;padding:22px;gap:12px;min-width:0}
+figcaption{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:5px}
+#picture{width:100%;height:auto;border-radius:3px}
+aside{border-left:1px solid var(--line);padding:25px;min-width:0;overflow-wrap:anywhere}
+h1,h2,p,dl,dd{margin:0}
+h1{font-size:1.16rem;letter-spacing:.01em}
+h2{font-size:1rem;margin:5px 0 12px}
+.kicker{font-size:.88em;margin-bottom:14px}
+#alert{border-left:3px solid #e9ab79;background:#352e28;color:#ffdcba;padding:10px 13px;margin:0 0 10px}
+dl>div{display:flex;align-items:baseline;justify-content:space-between;gap:6px 16px;padding:8px 0;flex-wrap:wrap}
+dd{max-width:64%;text-align:right;margin-left:auto}
+.good{color:#98d6c1}.bad{color:#ffbd9e}
+summary{color:var(--ice);padding:12px 0;cursor:pointer}
+details p{font-size:.92em;color:#c9cdd4}
+#online{margin-top:7px;border-top:1px solid var(--line);padding-top:12px}
+#verify{background:#b3d2fb;color:#0a2b4a;font-weight:600;border:0}
+#verify:hover{background:#d3e7ff}
+footer{padding:18px 0 32px;font-size:.9em}
+@media(max-width:760px){.grid{grid-template-columns:1fr}header{padding:12px 0}.brand{gap:6px}#picture{height:120px;width:100%}figure{padding:12px 16px}aside{border:0;border-top:1px solid var(--line);padding:16px}nav{gap:6px;padding:0 0 12px}select{flex:1;min-width:0}dd{max-width:100%}}
+</style>
+<header><div class="brand"><svg width="29" height="29" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#accffb"/><path d="M6 23V9l10 10L26 9v14" stroke="#153555" stroke-width="3" stroke-linejoin="round" fill="none"/></svg>Musha Viewer <small id="version"></small></div><button id="lang"></button></header>
+<main>
+<nav><label for="sample" id="label"></label><select id="sample"></select><small id="fiction"></small></nav>
+<div class="grid">
+<figure>
+<svg id="picture" role="img" viewBox="0 0 720 540" preserveAspectRatio="xMidYMid slice">
+<defs>
+<linearGradient id="sky" x2="0%" y2="100%"><stop stop-color="#526fa1"/><stop offset=".61" stop-color="#f9b496"/><stop offset="1" stop-color="#ffe2ac"/></linearGradient>
+<linearGradient id="water" x2="0%" y2="100%"><stop stop-color="#e1aea2"/><stop offset="1" stop-color="#385575"/></linearGradient>
+<linearGradient id="light" x2="0%" y2="100%"><stop stop-color="#fff5c2" stop-opacity=".9"/><stop offset="1" stop-color="#ffbb88" stop-opacity="0"/></linearGradient>
+<filter id="grain"><feTurbulence baseFrequency=".52" numOctaves="3" stitchTiles="stitch"/></filter>
+</defs>
+<path fill="url(#sky)" d="M0 0H720V336H0Z"/>
+<circle cx="480" cy="212" r="44" fill="#fff2c1"/>
+<path fill="#977983" d="M0 123 124 176 185 138 230 175 270 184 371 253 417 242 535 270 640 211 720 181V330H0Z"/>
+<path fill="#685c76" d="M0 158 50 147 124 200 167 194 284 256 326 248 440 294 563 244 628 236 720 169V331H0Z"/>
+<path fill="#414560" d="M0 189 80 213 165 259 296 279 368 301 454 312 553 290 619 259 720 210V337H0Z"/>
+<path fill="url(#water)" d="M0 319H720V540H0Z"/>
+<path fill="url(#light)" d="M459 320H501L550 510H394Z"/>
+<path fill="#24354c" d="M0 239 113 262 166 290 293 321 315 330 168 341 101 364 0 384Z M720 263 650 289 566 314 542 324 720 346Z"/>
+<g stroke="#ffe4c1" stroke-width="2" opacity=".6"><path d="M361 339h147m-67 7h80m-151 28h95m-46 16h87m-44 15h110m-196 33h68m50 31h92M271 366h49"/></g>
+<path fill="#142639" d="M0 438 83 454 140 480 245 511 445 540H0ZM720 374 663 393 568 455 502 482 419 502 309 540H720Z"/>
+<path fill="#0e1f30" d="M0 470 180 526 327 540H0ZM720 445 641 463 579 495 428 540H720Z"/>
+<rect width="720" height="540" filter="url(#grain)" opacity=".095"/>
+</svg>
+<figcaption><strong id="name"></strong><small id="kind"></small></figcaption>
+</figure>
+<aside aria-live="polite">
+<h1 id="title"></h1><div class="kicker" id="mode"></div>
+<p hidden id="alert"></p>
+<dl id="result"></dl>
+<details id="more"><summary id="summary"></summary><p id="explain"></p><dl id="lists"></dl></details>
+<section id="online"><h2 id="subtitle"></h2><button id="verify"></button><p id="live" hidden></p></section>
+</aside>
+</div>
+</main>
+<footer></footer>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let ja=true,checked=false;
+const t=(jp,en)=>ja?jp:en;
+const samples=[
+ ['公式経路なし','No official chain','SAMPLE_01.DNG'],
+ ['公式経路を確認','Verified chain','SAMPLE_02.AVIF'],
+ ['原本が不一致','Asset mismatch','SAMPLE_03.ARW'],
+ ['オンラインで失効を確認','Revoked online','SAMPLE_04.DNG'],
+ ['リストの更新が必要','List update due','SAMPLE_05.AVIF'],
+ ['C2PA 検証対象外','Unsupported for C2PA','SAMPLE_06.RAF']
+];
+function row(id,key,value,style=''){
+ const r=document.createElement('div'),k=document.createElement('dt'),v=document.createElement('dd');
+ k.textContent=key;v.textContent=value;v.className=style;r.append(k,v);$(id).append(r);
+}
+function render(){
+ const i=Math.max(0,$('sample').selectedIndex),raw=i!==1&&i!==4,unsupported=i===5,revoked=i===3&&checked;
+ document.documentElement.lang=ja?'ja':'en';
+ $('version').textContent=t('0.3.2 画面試作','0.3.2 UI study');
+ $('lang').textContent=t('English','日本語');
+ $('label').textContent=t('表示例','Example');
+ $('fiction').textContent=t('架空の結果 · 通信なし','Simulated results · No network');
+ $('sample').replaceChildren(...samples.map(([j,e],index)=>new Option(t(j,e),index)));
+ $('sample').selectedIndex=i;
+ $('name').textContent=samples[i][2];
+ $('kind').textContent=raw?t('埋め込み JPEG','Embedded JPEG'):t('AVIF 静止画','AVIF still');
+ $('picture').setAttribute('aria-label',t('夕暮れの湖のイラスト','Illustration of a lake at dusk'));
+ $('picture').style.filter='hue-rotate('+i*11+'deg)';
+ $('title').textContent=unsupported?t('ファイル情報','File information'):t('コンテンツ認証情報（C2PA）','Content Credentials (C2PA)');
+ $('mode').textContent=unsupported?'':t('オフライン検証 · 原本','Offline verification · Original file');
+ $('alert').hidden=i!==2&&!revoked;
+ $('alert').textContent=revoked?t('オンライン照会で署名証明書の失効を確認しました。','The online check found a revoked signing certificate.'):i===2?t('原本が署名時の内容と一致しません。','The file does not match the signed content.'):'';
+ $('result').replaceChildren();$('lists').replaceChildren();
+ $('more').hidden=$('online').hidden=unsupported;
+ document.querySelector('footer').textContent=t('画面構成を確認するための試作です。風景と検証結果は架空で、ファイルの読み込みやオンライン照会は行いません。','Design study with a simulated landscape and results. No files are read and no network requests are sent.');
+ if(unsupported){
+  row('result',t('ファイル名','File'),samples[i][2]);row('result',t('形式','Format'),'Fujifilm RAF');
+  row('result',t('プレビュー','Preview'),$('kind').textContent);return;
+ }
+ const match=t('一致','Match'),valid=t('有効','Valid'),yes=t('公式リストへの経路を確認','Chain verified against the official list'),unknown=t('判定できません','Unable to determine');
+ row('result',t('署名','Signature'),valid);
+ row('result',t('原本の整合性','Asset integrity'),i===2?t('不一致','Mismatch'):match,i===2?'bad':'');
+ row('result',t('クレームの整合性','Claim integrity'),match);
+ row('result',t('署名者の証明書','Signer certificate'),i===0?t('公式リストへの経路なし','No chain to the official list'):i===4?unknown:yes,i===1?'good':'');
+ row('result',t('タイムスタンプ','Timestamp'),i===4?unknown:i===0?t('なし','None'):yes);
+ if(i===4)row('result',t('リストの状態','List status'),t('リストの更新が必要','List update due'),'bad');
+ $('summary').textContent=t('検証の詳細','Verification details');
+ $('explain').textContent=i===0?t('署名は有効です。同梱リストへの証明書の経路を確認できませんでした。','The signature is valid. No certificate path to the bundled list was established.'):i===4?t('更新予定日を過ぎたリストで現在の信頼は判定できません。','The lists are past their next update dates. Current trust is unknown.'):t('証明書の経路を確認しても、写っている出来事の真偽は判断できません。','Certificate chains cannot establish whether the events shown are true.');
+ row('lists',t('署名者リスト','Signer list'),'#8 · 2026-11-26');row('lists',t('時刻認証リスト','TSA list'),'#5 · 2026-11-25');
+ $('subtitle').textContent=t('オンライン検証','Online verification');
+ $('verify').textContent=checked?t('再確認','Check again'):t('オンラインで検証','Verify online');
+ $('live').hidden=!checked;
+ $('live').textContent=!checked?'':revoked?t('失効確認　失効','Revocation check · Revoked'):[0,1].includes(i)?t('失効確認　失効なし','Revocation check · Not revoked'):t('失効確認　確認未完了','Revocation check · Incomplete');
+ $('live').className=revoked?'bad':'';
+}
+$('lang').onclick=()=>{ja=!ja;render()};
+$('verify').onclick=()=>{checked=true;render()};
+$('sample').onchange=()=>{checked=false;$('more').open=false;render()};
+render();
+</script>
+</html>

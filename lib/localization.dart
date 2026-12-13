@@ -6,6 +6,24 @@ String tr(BuildContext context, String text) {
   if (Localizations.maybeLocaleOf(context)?.languageCode != 'ja') return text;
   const translations = <String, String>{
     'Invalid RAW TIFF offset or length.': 'RAW TIFFのオフセットまたは長さが無効です。',
+    'The file changed while opening. Please reopen it.':
+        '読み込み中にファイルが変更されました。開き直してください。',
+    'Embedded thumbnail': '埋め込みサムネイル',
+    'Certificate expired or invalid': '証明書が期限切れまたは無効です',
+    'File header does not match the extension.': 'ファイルのヘッダーと拡張子が一致しません。',
+    'AVIF still image': 'AVIF静止画',
+    'AVIF preview unavailable.': 'AVIFプレビューを取得できません。',
+    'Cannot decode AVIF. Only 8 or 10 bit SDR still images within the size limit are supported.':
+        'AVIFを表示できません。サイズ上限内の8または10ビットのSDR静止画に対応しています。',
+    'RAW search limit exceeded.': 'RAWプレビューの探索上限を超えました。',
+    'Invalid CR2 header.': 'CR2ヘッダーが無効です。',
+    'Invalid RAF header.': 'RAFヘッダーが無効です。',
+    'Invalid RAF preview offset.': 'RAFプレビューの位置が無効です。',
+    'Invalid CR3 brand.': 'CR3のファイル識別子が無効です。',
+    'Invalid CR3 UUID.': 'CR3のUUIDが無効です。',
+    'Invalid CR3 UUID header.': 'CR3のUUIDヘッダーが無効です。',
+    'Truncated CR3 box.': 'CR3のボックスが途中で切れています。',
+    'Invalid CR3 box size.': 'CR3のボックスの長さが無効です。',
     'Truncated RAW file.': 'RAWファイルが途中で切れています。',
     'Invalid RAW TIFF header.': 'RAW TIFFヘッダーが無効です。',
     'Unsupported RAW TIFF format.': '対応していないRAW TIFF形式です。',
@@ -35,6 +53,52 @@ String tr(BuildContext context, String text) {
     'Drop one image': '画像を1つドロップ',
     'Fit': '画面に合わせる',
     'Open an image to begin': '画像を開いてください',
+    'Credentials': '認証情報',
+    'SDK validation': 'SDKの検証',
+    'Present': 'あり',
+    'Remote reference': 'リモート参照',
+    'Unsupported format': '非対応の形式',
+    'Failed': '失敗',
+    'Signature invalid': '署名が無効です',
+    'Original integrity mismatch': '原本が一致しません',
+    'Claim integrity mismatch': 'クレームが一致しません',
+    'Certificate revoked at verification time': '検証時点で証明書が失効しています',
+    'Certificate revoked': '証明書は失効しています',
+    'Signer list status': '署名者リストの状態',
+    'Timestamp list status': 'タイムスタンプリストの状態',
+    'List update needed': 'リストの更新が必要です',
+    'List is not yet valid': 'リストの発行前です',
+    'List is invalid': 'リストが無効です',
+    'Verification time unavailable': '検証時刻を取得できません',
+    'Trust configuration unavailable': '信頼設定を利用できません',
+    'Conflicting evidence': '判定根拠が矛盾しています',
+    'List identifier missing or mismatched': 'リスト識別子がないか一致しません',
+    'Insufficient evidence': '判定根拠が不足しています',
+    'Signature': '署名',
+    'Original integrity': '原本の整合性',
+    'Claim integrity': 'クレームの整合性',
+    'Signer certificate': '署名者の証明書',
+    'Timestamp authority': 'タイムスタンプ局',
+    'Revocation check': '失効確認',
+    'Verification warning': '検証に関する警告',
+    'Match': '一致',
+    'Mismatch': '不一致',
+    'Unable to determine': '判定できません',
+    'Chain verified against the official list': '公式リストへの経路を確認',
+    'No chain to the official list': '公式リストへの経路なし',
+    'None': 'なし',
+    'Not requested': '未照会',
+    'Not revoked': '失効なし',
+    'Revoked': '失効',
+    'Incomplete': '確認未完了',
+    'Signer list': '署名者リスト',
+    'Timestamp list': 'タイムスタンプリスト',
+    'No network lookup was requested; revocation is unconfirmed':
+        '照会先がないため、失効は未確認です',
+    'online verification incomplete': 'オンライン検証が完了していません',
+    'Revocation check: revoked': '失効確認：失効',
+    'Revocation check: not revoked': '失効確認：失効なし',
+    'Revocation check: incomplete': '失効確認：確認未完了',
     'Content Credentials (C2PA)': 'コンテンツ認証情報（C2PA）',
     'Metadata': 'メタデータ',
     'No image selected.': '画像が選択されていません。',
@@ -56,12 +120,6 @@ String tr(BuildContext context, String text) {
     'Verification unavailable because the file could not be read.':
         'ファイルを読み込めなかったため検証できません。',
     'Online verification in progress…': 'オンライン検証中…',
-    'Live Leica revocation check: revoked; trust remains unknown':
-        'Leicaの失効確認：失効済み。信頼性は不明です',
-    'Live certificate revocation check passed; overall trust remains unknown':
-        '証明書の失効確認に成功しました。全体の信頼性は不明です',
-    'Requested network resources retrieved; trust and revocation remain unconfirmed':
-        'ネットワークリソースを取得しました。信頼性と失効状態は未確認です',
     'Access to this folder is not allowed, so previous and next images are unavailable. Open the image again to be asked again.':
         'フォルダーへのアクセスが許可されていないため、前後の画像は表示できません。画像を開き直すと再度確認します。',
     'Drop one image file; folders and multiple files are not supported.':
@@ -109,6 +167,7 @@ String tr(BuildContext context, String text) {
   final exact = translations[text];
   if (exact != null) return exact;
   const prefixes = <String, String>{
+    'FormatException: ': '形式エラー：',
     'Could not open folder: ': 'フォルダーを開けませんでした：',
     'Could not open dropped file: ': 'ドロップされたファイルを開けませんでした：',
     'Could not open file picker: ': 'ファイル選択画面を開けませんでした：',
@@ -151,11 +210,6 @@ String tr(BuildContext context, String text) {
   for (final entry in prefixes.entries) {
     if (text.startsWith(entry.key)) {
       final value = text.substring(entry.key.length);
-      const trustSuffix = ' (no general C2PA trust list configured)';
-      if (value.endsWith(trustSuffix)) {
-        final status = value.substring(0, value.length - trustSuffix.length);
-        return '${entry.value}${translations[status] ?? status}（一般的なC2PA信頼リストは未設定）';
-      }
       return '${entry.value}${tr(context, value)}';
     }
   }

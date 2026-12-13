@@ -33,7 +33,7 @@ def collect(metadata, output):
     lines = ["# Rust dependency license inventory", "",
              "Generated from Cargo's locked package metadata. This includes all resolved packages, "
              "including platform-specific packages that may not be linked into this build. "
-             "Version-specific supplements include source references and are used when packaged files are absent. "
+             "Version-specific supplements include source references and bundled native notices. "
              "License expressions are package metadata, not a legal conclusion. "
              "Missing files require review.", ""]
     missing = []
@@ -61,10 +61,10 @@ def collect(metadata, output):
                 candidates.append(declared_path)
             elif not declared_path.is_file():
                 missing.append(f"{name} {version}: declared license_file is missing")
-        # Supplement only an exact name and version, when the published crate lacks
-        # license/notice text. SOURCE.md records the pinned upstream provenance.
+        # Exact-version supplements also cover nested bundled native sources.
+        # SOURCE.md records the pinned upstream provenance.
         supplement = SUPPLEMENTS / f"{name}-{version}"
-        if not candidates and supplement.is_dir():
+        if supplement.is_dir():
             candidates.extend(sorted(p for p in supplement.iterdir() if p.is_file()))
         copied = []
         if candidates:

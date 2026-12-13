@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:musha_viewer/native_preview.dart';
 import 'package:musha_viewer/viewer_controller.dart';
 
 // All generated inputs live in a temporary directory and are compared byte for
@@ -34,6 +35,20 @@ Uint8List rawWithJpeg(Uint8List jpeg) {
 }
 
 class RecordingService extends ViewerService {
+  int conversions = 0;
+  final verified = <String, Uint8List>{};
+
+  @override
+  Future<Uint8List> nativePreview(
+    Uint8List bytes,
+    NativePreviewKind kind,
+  ) async {
+    expect(kind, NativePreviewKind.avif);
+    conversions++;
+    // isolate conversion routing from the FFI tests
+    return File('test/fixtures/format.png').readAsBytes();
+  }
+
   int exifCalls = 0;
   int offlineCalls = 0;
   int onlineCalls = 0;
@@ -50,6 +65,7 @@ class RecordingService extends ViewerService {
   @override
   Future<Map<String, dynamic>> c2pa(Uint8List bytes, String name) {
     offlineCalls++;
+    verified[name] = bytes;
     if (name == delayedName) {
       if (!verificationStarted.isCompleted) verificationStarted.complete();
       return delayedVerification.future;
@@ -71,6 +87,9 @@ void main() {
     final fixture = File('test/fixtures/exif.jpg');
     final jpeg = await fixture.readAsBytes();
     final previews = <String, Uint8List>{};
+    final avif = await File('native/c2pa/tests/fixtures/avif/colors.avif')
+        .readAsBytes();
+    final png = await File('test/fixtures/format.png').readAsBytes();
     final originals = <String, Uint8List>{};
     final folders = <Directory>[];
     final service = RecordingService();
@@ -82,7 +101,7 @@ void main() {
         ).create();
         folders.add(dir);
         for (var i = 0; i < 60; i++) {
-          final extension = ['jpg', 'dng', 'nef'][i % 3];
+          final extension = ['jpg', 'dng', 'nef', 'avif', 'arw', 'jpg'][i % 6];
           final path =
               '${dir.path}${Platform.pathSeparator}image${i.toString().padLeft(3, '0')}.$extension';
           // A JPEG comment makes stale bytes distinguishable across folders,
@@ -98,8 +117,12 @@ void main() {
             i,
             ...jpeg.skip(2),
           ]);
-          previews[path] = preview;
-          final content = i % 3 == 0 ? preview : rawWithJpeg(preview);
+          previews[path] = extension == 'avif' ? png : preview;
+          final content = switch (extension) {
+            'jpg' => preview,
+            'avif' => avif,
+            _ => rawWithJpeg(preview),
+          };
           await File(path).writeAsBytes(content);
           originals[path] = Uint8List.fromList(content);
         }
@@ -110,6 +133,7 @@ void main() {
         await controller.waitForDirectoryDiscovery();
         expect(controller.imageCount, 60);
         final generation = controller.directoryGeneration;
+        final conversionsBefore = service.conversions;
         final before = (
           service.exifCalls,
           service.offlineCalls,
@@ -117,6 +141,10 @@ void main() {
         );
         for (final entry in controller.directoryEntries) {
           final source = await controller.thumbnailSource(entry.id, generation);
+          if (entry.name.endsWith('.avif')) {
+            expect(source, isNull);
+            continue;
+          }
           expect(source, isNotNull, reason: entry.name);
           expect(
             source!.bytes,
@@ -124,6 +152,7 @@ void main() {
             reason: entry.name,
           );
         }
+        expect(service.conversions, conversionsBefore);
         expect(
           (service.exifCalls, service.offlineCalls, service.onlineCalls),
           before,
@@ -137,6 +166,10 @@ void main() {
             orderedEquals(previews[controller.currentPath]!),
           );
           expect(controller.c2paResult?['status'], controller.name);
+          expect(
+            service.verified[controller.name],
+            orderedEquals(originals[controller.currentPath]!),
+          );
         }
         for (var i = 58; i >= 0; i--) {
           await controller.previous();
@@ -146,6 +179,10 @@ void main() {
             orderedEquals(previews[controller.currentPath]!),
           );
           expect(controller.c2paResult?['status'], controller.name);
+          expect(
+            service.verified[controller.name],
+            orderedEquals(originals[controller.currentPath]!),
+          );
         }
       }
       // Delay a completed older selection's verification, then move repeatedly.

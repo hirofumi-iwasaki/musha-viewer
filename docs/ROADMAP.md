@@ -21,6 +21,8 @@
 
 ## v0.3.2 — 画像形式と C2PA の拡充
 
+形式別の対応範囲、公式 Trust List の扱い、試験条件は [v0.3.2 設計案](DESIGN_0_3_2.md) を参照。
+
 - AVIF に対応する。
 - DNG・NEF に続き、Canon CR2/CR3、Sony ARW、Fujifilm RAF を優先し、次に Panasonic RW2、OM SYSTEM/Olympus ORF へ広げる。RAW は埋め込み JPEG を優先し、機種ごとに表示可否を記録する。
 - 公式の C2PA Trust List を信頼判定に利用する。署名が有効でも信頼経路を確認できない場合は区別して表示する。

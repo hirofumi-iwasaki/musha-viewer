@@ -1,0 +1,4 @@
+# Bound AV1 frames independently of the outer AVIF image dimensions.
+[env]
+LIB_AOM_DECODE_WIDTH_LIMIT = "12288"
+LIB_AOM_DECODE_HEIGHT_LIMIT = "12288"

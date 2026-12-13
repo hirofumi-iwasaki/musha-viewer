@@ -1,7 +1,7 @@
 name: musha_viewer
 description: A read-only image and metadata viewer.
 publish_to: none
-version: 0.3.1+2
+version: 0.3.2+3
 environment:
   sdk: ^3.13.3
 dependencies:
@@ -22,3 +22,7 @@ dev_dependencies:
   flutter_lints: ^6.0.0
 flutter:
   uses-material-design: true
+  assets:
+    - THIRD_PARTY_NOTICES.md
+    - native/c2pa/licenses/libavif-sys-0.18.0+libavif.1.4.2/
+    - native/c2pa/licenses/libaom-sys-0.18.1+libaom.3.15.3/

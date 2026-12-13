@@ -86,16 +86,17 @@ void main() {
     controller.pending.complete();
     await tester.pump();
     expect(find.text('Online checks did not complete'), findsOneWidget);
-    expect(find.text('Online verification incomplete'), findsOneWidget);
-    expect(find.text('Embedded/local SDK validation: Valid'), findsOneWidget);
-    expect(find.text('Online SDK validation: Valid'), findsNothing);
+    expect(find.text('Revocation check: Incomplete'), findsOneWidget);
+    expect(find.text('Original integrity: Match'), findsOneWidget);
+    await tester.ensureVisible(find.text('Online verification details'));
+    await tester.tap(find.text('Online verification details'));
+    await tester.pumpAndSettle();
     expect(find.text('Online request attempts: 2'), findsOneWidget);
     expect(
       find.text('Requested hosts (may not have been contacted): example.org'),
       findsOneWidget,
     );
     expect(find.textContaining('token=secret'), findsNothing);
-    expect(find.text('Online asset integrity: valid'), findsOneWidget);
     expect(find.text('Offline verification'), findsOneWidget);
   });
 }

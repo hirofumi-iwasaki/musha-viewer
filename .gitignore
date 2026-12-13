@@ -6,6 +6,8 @@
 build/
 dist/
 coverage/
+__pycache__/
+/trust-list-update/
 **/Flutter/ephemeral/
 **/flutter/ephemeral/
 

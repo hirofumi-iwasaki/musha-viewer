@@ -55,4 +55,6 @@ jobs:
             nm -gU "$binary" | grep -q " _$symbol\$" || { echo "missing $symbol" >&2; exit 1; }
           done
       - name: Build for the simulator
-        run: flutter build ios --simulator --debug
+        run: |
+          flutter build ios --simulator --debug
+          lipo -archs build/ios/iphonesimulator/Runner.app/Runner

@@ -13,6 +13,12 @@ architectures=${ARCHS:-arm64}
 # Xcode's SDKROOT points at the iOS SDK, which breaks host build scripts.
 unset SDKROOT
 export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-27.0}"
+if [ "$platform" = iphonesimulator ]; then
+  MUSHA_SIMULATOR_SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+  export MUSHA_SIMULATOR_SDK
+  export CMAKE_TOOLCHAIN_FILE_aarch64_apple_ios_sim="$repo_dir/scripts/ios-simulator-avif.cmake"
+  export CMAKE_TOOLCHAIN_FILE_x86_64_apple_ios="$repo_dir/scripts/ios-simulator-avif.cmake"
+fi
 set --
 for arch in $architectures; do
   case "$platform/$arch" in
@@ -23,7 +29,9 @@ for arch in $architectures; do
   esac
   "$CARGO" rustc --locked --release --lib --crate-type staticlib --target "$target" \
     --target-dir "$repo_dir/native/c2pa/target" --manifest-path "$manifest"
-  set -- "$@" "$repo_dir/native/c2pa/target/$target/release/libmusha_c2pa.a"
+  archive="$repo_dir/native/c2pa/target/$target/release/libmusha_c2pa.a"
+  lipo "$archive" -verify_arch "$arch"
+  set -- "$@" "$archive"
 done
 output="$repo_dir/native/c2pa/target/ios/$platform"
 mkdir -p "$output"

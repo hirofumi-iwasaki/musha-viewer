@@ -1,0 +1,10 @@
+# Both libaom and libavif use the cmake crate from cargo-ndk.
+if("$ENV{CARGO_CFG_TARGET_ARCH}" STREQUAL "aarch64")
+  set(ANDROID_ABI arm64-v8a)
+elseif("$ENV{CARGO_CFG_TARGET_ARCH}" STREQUAL "x86_64")
+  set(ANDROID_ABI x86_64)
+else()
+  message(FATAL_ERROR "Unsupported Android target for AVIF")
+endif()
+set(ANDROID_PLATFORM "android-$ENV{ANDROID_PLATFORM}")
+include("$ENV{ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake")
