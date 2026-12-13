@@ -20,6 +20,14 @@ class TrustResults extends StatelessWidget {
       _ => 'Unable to determine',
     };
     final list = result['trust_list'];
+    final hosts = result['online_hosts'];
+    final safeHosts = hosts is List
+        ? hosts
+              .whereType<String>()
+              .where((host) => RegExp(r'^[a-zA-Z0-9.:-]+$').hasMatch(host))
+              .toList()
+        : const <String>[];
+    final details = {...result, if (hosts != null) 'online_hosts': safeHosts};
     String trust(String field, String reasonField, String purpose) {
       final value = result[field];
       final reason = result[reasonField];
@@ -28,7 +36,10 @@ class TrustResults extends StatelessWidget {
       if (value == 'absent' && purpose == 'tsa' && reason == 'no_timestamp') {
         return 'None';
       }
-      if (current && value == 'trusted' && reason == 'official_list') {
+      if (result['status'] == 'present' &&
+          current &&
+          value == 'trusted' &&
+          reason == 'official_list') {
         return 'Chain verified against the official list';
       }
       if (current && value == 'untrusted' && reason == 'no_chain') {
@@ -57,7 +68,12 @@ class TrustResults extends StatelessWidget {
       if (result['integrity'] == 'invalid') 'Original integrity mismatch',
       if (result['claim_integrity'] == 'invalid') 'Claim integrity mismatch',
       if (online && result['online_ocsp_status'] == 'revoked')
-        'Certificate revoked',
+        'Certificate revoked'
+      else if (result['credential_warning'] == 'revoked')
+        'Certificate revoked at verification time',
+      if (result['credential_warning'] == 'outside_validity' ||
+          result['credential_warning'] == 'invalid')
+        'Certificate expired or invalid',
     ];
     String listReason(String purpose, String field) {
       final info = list is Map ? list[purpose] : null;
@@ -127,6 +143,20 @@ class TrustResults extends StatelessWidget {
               ),
             ),
             children: [
+              if (online && result['online_request_count'] is num)
+                Text(
+                  tr(
+                    context,
+                    'Online request attempts: ${result['online_request_count']}',
+                  ),
+                ),
+              if (online && safeHosts.isNotEmpty)
+                Text(
+                  tr(
+                    context,
+                    'Requested hosts (may not have been contacted): ${safeHosts.join(', ')}',
+                  ),
+                ),
               if (list is Map)
                 for (final purpose in ['manifest', 'tsa'])
                   if (list[purpose] is Map) ...[
@@ -156,7 +186,7 @@ class TrustResults extends StatelessWidget {
                   'timestamp_trust_reason: ${result['timestamp_trust_reason']}',
                 ),
               SelectableText(
-                const JsonEncoder.withIndent('  ').convert(result),
+                const JsonEncoder.withIndent('  ').convert(details),
               ),
             ],
           ),

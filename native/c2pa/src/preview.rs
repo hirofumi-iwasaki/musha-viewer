@@ -492,6 +492,56 @@ mod tests {
     }
 
     #[test]
+    fn avif_rejects_sequences_and_hdr() {
+        use libavif_sys as avif;
+        unsafe {
+            let image = avif::avifImageCreate(4, 2, 8, avif::AVIF_PIXEL_FORMAT_YUV444);
+            assert!(!image.is_null());
+            let mut rgb = avif::avifRGBImage::default();
+            avif::avifRGBImageSetDefaults(&mut rgb, image);
+            rgb.format = avif::AVIF_RGB_FORMAT_RGBA;
+            let mut pixels = [127u8; 32];
+            rgb.pixels = pixels.as_mut_ptr();
+            rgb.rowBytes = 16;
+            assert_eq!(avif::avifImageRGBToYUV(image, &rgb), avif::AVIF_RESULT_OK);
+            for sequence in [true, false] {
+                let encoder = avif::avifEncoderCreate();
+                assert!(!encoder.is_null());
+                let mut data = avif::avifRWData::default();
+                if sequence {
+                    for _ in 0..2 {
+                        assert_eq!(
+                            avif::avifEncoderAddImage(
+                                encoder,
+                                image,
+                                1,
+                                avif::AVIF_ADD_IMAGE_FLAG_NONE
+                            ),
+                            avif::AVIF_RESULT_OK
+                        );
+                    }
+                    assert_eq!(
+                        avif::avifEncoderFinish(encoder, &mut data),
+                        avif::AVIF_RESULT_OK
+                    );
+                } else {
+                    (*image).transferCharacteristics = avif::AVIF_TRANSFER_CHARACTERISTICS_PQ as _;
+                    assert_eq!(
+                        avif::avifEncoderWrite(encoder, image, &mut data),
+                        avif::AVIF_RESULT_OK
+                    );
+                }
+                let bytes = std::slice::from_raw_parts(data.data, data.size);
+                let result = decode_preview(bytes, Kind::Avif, 100);
+                avif::avifRWDataFree(&mut data);
+                avif::avifEncoderDestroy(encoder);
+                assert!(result.is_err());
+            }
+            avif::avifImageDestroy(image);
+        }
+    }
+
+    #[test]
     fn avif_decodes_and_obeys_limits() {
         let bytes = include_bytes!("../tests/fixtures/avif/colors.avif");
         let img = decode_png(&decode_preview(bytes, Kind::Avif, 100).unwrap());

@@ -111,14 +111,22 @@ void main() {
         d.setUint32(o + 8, value, order);
       }
     }
+
     entry(0, 0x103, 3, 1, 7);
     entry(1, 0x111, 4, 1, 200);
     entry(2, 0x117, 4, 1, original.length - 80);
     // An abbreviated tables stream, with one DQT marker segment.
     final tables = <int>[
-      0xff, 0xd8, 0xff, 0xdb, 0, 67, 0,
+      0xff,
+      0xd8,
+      0xff,
+      0xdb,
+      0,
+      67,
+      0,
       ...List.filled(64, 1),
-      0xff, 0xd9,
+      0xff,
+      0xd9,
     ];
     entry(3, 347, 7, tables.length, 100);
     data.setRange(100, 100 + tables.length, tables);
@@ -206,6 +214,31 @@ void main() {
       }
     },
   );
+  test('falls back when the codec rejects the largest JPEG', () async {
+    final first = fixture();
+    final smaller = first.sublist(80)..[10] = 2;
+    final input = Uint8List.fromList([...first, ...smaller]);
+    final data = ByteData.sublistView(input);
+    // Add a second IFD with a smaller preview using the same TIFF base.
+    final second = first.sublist(8, 38);
+    final fields = ByteData.sublistView(second);
+    fields.setUint16(0, 2, Endian.little);
+    fields.setUint32(10, first.length, Endian.little);
+    fields.setUint32(26, 0, Endian.little);
+    data.setUint32(58, input.length, Endian.little);
+    final file = File('${dir.path}/fallback.arw');
+    await file.writeAsBytes([...input, ...second]);
+    final attempted = <int>[];
+    final preview = await extractRawPreview(
+      file.path,
+      validate: (bytes) async {
+        attempted.add(bytes[10]);
+        if (bytes[10] == 5) throw const FormatException('bad JPEG data');
+      },
+    );
+    expect(attempted, [5, 2]);
+    expect(preview.width, 2);
+  });
   test('rejects malformed JPEG', () async {
     final bytes = fixture()..[80] = 0;
     await expectLater(extract(bytes), throwsA(isA<RawPreviewException>()));

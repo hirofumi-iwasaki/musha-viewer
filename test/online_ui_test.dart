@@ -88,6 +88,14 @@ void main() {
     expect(find.text('Online checks did not complete'), findsOneWidget);
     expect(find.text('Revocation check: Incomplete'), findsOneWidget);
     expect(find.text('Original integrity: Match'), findsOneWidget);
+    await tester.ensureVisible(find.text('Online verification details'));
+    await tester.tap(find.text('Online verification details'));
+    await tester.pumpAndSettle();
+    expect(find.text('Online request attempts: 2'), findsOneWidget);
+    expect(
+      find.text('Requested hosts (may not have been contacted): example.org'),
+      findsOneWidget,
+    );
     expect(find.textContaining('token=secret'), findsNothing);
     expect(find.text('Offline verification'), findsOneWidget);
   });

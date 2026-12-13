@@ -54,6 +54,20 @@ void main() {
         : 'native/c2pa/target/release/libmusha_c2pa.so',
   ).absolute;
 
+  for (final filename in ['colors.avif', 'colors-10bit.avif']) {
+    test('decodes $filename through the bundled AVIF ABI', () async {
+      final bytes = await File('native/c2pa/tests/fixtures/avif/$filename')
+          .readAsBytes();
+      final png = await decodeNativePreview(
+        bytes,
+        NativePreviewKind.avif,
+        libraryPath: library.path,
+      );
+      expect(png.sublist(1, 4), 'PNG'.codeUnits);
+      expect((_be32(png, 16), _be32(png, 20)), (4, 2));
+    }, skip: !library.existsSync() ? 'Build the native library first' : false);
+  }
+
   test(
     'Rust decoder returns a PNG of the PSD composite',
     () async {

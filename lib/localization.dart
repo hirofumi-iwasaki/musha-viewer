@@ -6,6 +6,8 @@ String tr(BuildContext context, String text) {
   if (Localizations.maybeLocaleOf(context)?.languageCode != 'ja') return text;
   const translations = <String, String>{
     'Invalid RAW TIFF offset or length.': 'RAW TIFFのオフセットまたは長さが無効です。',
+    'The file changed while opening. Please reopen it.':
+        '読み込み中にファイルが変更されました。開き直してください。',
     'Embedded thumbnail': '埋め込みサムネイル',
     'Certificate expired or invalid': '証明書が期限切れまたは無効です',
     'File header does not match the extension.': 'ファイルのヘッダーと拡張子が一致しません。',
@@ -60,6 +62,7 @@ String tr(BuildContext context, String text) {
     'Signature invalid': '署名が無効です',
     'Original integrity mismatch': '原本が一致しません',
     'Claim integrity mismatch': 'クレームが一致しません',
+    'Certificate revoked at verification time': '検証時点で証明書が失効しています',
     'Certificate revoked': '証明書は失効しています',
     'Signer list status': '署名者リストの状態',
     'Timestamp list status': 'タイムスタンプリストの状態',
@@ -90,6 +93,9 @@ String tr(BuildContext context, String text) {
     'Incomplete': '確認未完了',
     'Signer list': '署名者リスト',
     'Timestamp list': 'タイムスタンプリスト',
+    'No network lookup was requested; revocation is unconfirmed':
+        '照会先がないため、失効は未確認です',
+    'online verification incomplete': 'オンライン検証が完了していません',
     'Revocation check: revoked': '失効確認：失効',
     'Revocation check: not revoked': '失効確認：失効なし',
     'Revocation check: incomplete': '失効確認：確認未完了',

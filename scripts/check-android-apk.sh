@@ -29,6 +29,11 @@ for symbol in musha_c2pa_verify musha_c2pa_verify_online musha_c2pa_free musha_p
   grep -qw "$symbol" <<< "$symbols" || { echo "missing $symbol" >&2; exit 1; }
 done
 "$build_tools/zipalign" -c -P 16 -v 4 "$apk" > /dev/null
+# Split arm64 APKs use Flutter's 2000 ABI offset. Keep updates installable.
+badging="$("$build_tools/aapt" dump badging "$apk")"
+version_code="$(sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" <<< "$badging")"
+echo "Android arm64 versionCode=$version_code"
+[[ "$version_code" =~ ^[0-9]+$ && "$version_code" -gt 2002 ]]
 certs="$("$build_tools/apksigner" verify --print-certs "$apk")"
 head -3 <<< "$certs"
 sha256sum "$apk"

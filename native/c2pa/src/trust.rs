@@ -54,6 +54,30 @@ pub fn metadata(now: Option<u64>) -> Value {
     snapshot
 }
 
+/// Offline evidence refers to credential validity at the SDK verification
+/// time. It must not be presented as a fresh online status.
+pub fn credential_warning(
+    active: Option<&StatusCodes>,
+    label: Option<&str>,
+) -> Option<&'static str> {
+    let target = format!("self#jumbf=/c2pa/{}/c2pa.signature", label?);
+    let active = active?;
+    let has = |code: &str| {
+        active.failure.iter().chain(&active.informational).any(|s| {
+            s.code() == code && s.ingredient_uri().is_none() && s.url() == Some(target.as_str())
+        })
+    };
+    if has("signingCredential.ocsp.revoked") {
+        Some("revoked")
+    } else if has("signingCredential.expired") || has("claimSignature.outsideValidity") {
+        Some("outside_validity")
+    } else if has("signingCredential.invalid") {
+        Some("invalid")
+    } else {
+        None
+    }
+}
+
 pub fn evaluate(
     active: Option<&StatusCodes>,
     label: Option<&str>,
@@ -248,6 +272,27 @@ mod tests {
             "unknown"
         );
     }
+    #[test]
+    fn credential_warning_is_scoped_to_the_active_signature() {
+        let mut codes = StatusCodes::default();
+        let url = Some("self#jumbf=/c2pa/one/c2pa.signature");
+        codes
+            .failure
+            .push(status("signingCredential.expired", None, url));
+        assert_eq!(
+            credential_warning(Some(&codes), Some("one")),
+            Some("outside_validity")
+        );
+        codes
+            .failure
+            .push(status("signingCredential.ocsp.revoked", None, url));
+        assert_eq!(
+            credential_warning(Some(&codes), Some("one")),
+            Some("revoked")
+        );
+        assert_eq!(credential_warning(Some(&codes), Some("two")), None);
+    }
+
     #[test]
     fn timestamp_requires_matching_token_and_uri() {
         let now = Some(MANIFEST_START + 1);

@@ -45,11 +45,43 @@ class RawService extends ViewerService {
   }
 }
 
+class ChangedRawService extends RawService {
+  ChangedRawService(super.jpeg);
+
+  @override
+  Future<Uint8List> readRawOriginal(String path) async {
+    await File(path).writeAsBytes([9, 8, 7, 6]);
+    return original;
+  }
+}
+
 void main() {
   late Uint8List jpeg;
   setUpAll(
     () async => jpeg = await File('test/fixtures/exif.jpg').readAsBytes(),
   );
+
+  testWidgets('a changed RAW file cannot mix two snapshots', (tester) async {
+    await tester.runAsync(() async {
+      final root = await Directory.systemTemp.createTemp('raw_changed_');
+      final service = ChangedRawService(jpeg);
+      final controller = ViewerController(service);
+      try {
+        final file = File('${root.path}/photo.dng');
+        await file.writeAsBytes([1]);
+        await controller.open(file.path);
+        expect(controller.bytes, isNull);
+        expect(controller.previewError, contains('changed'));
+        expect(controller.exifEntries, isEmpty);
+        expect(controller.canVerifyOnline, isFalse);
+        expect(controller.c2paResult, isNull);
+        expect(service.verified, isNull);
+      } finally {
+        controller.dispose();
+        await root.delete(recursive: true);
+      }
+    });
+  });
 
   testWidgets('RAW preview survives an unavailable original', (tester) async {
     final service = RawService(jpeg)..failRead = true;

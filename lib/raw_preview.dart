@@ -107,6 +107,15 @@ class _Reader {
     final pending = <int>[u32(h, 4)];
     final visited = <int>{};
     final candidates = <_Candidate>[];
+    var auxiliaryBytes = 0;
+    Future<Uint8List> auxiliary(int offset, int size) {
+      auxiliaryBytes += size;
+      if (auxiliaryBytes > 16 * 1024 * 1024) {
+        throw const RawPreviewException('RAW search limit exceeded.');
+      }
+      return read(offset, size);
+    }
+
     int? rootOrientation;
     Uint8List? rootIcc;
     while (pending.isNotEmpty) {
@@ -153,7 +162,7 @@ class _Reader {
             n <= maxProfileBytes) {
           icc = n <= 4
               ? Uint8List.fromList(entries.sublist(o + 8, o + 8 + n))
-              : await read(u32(entries, o + 8), n);
+              : await auxiliary(u32(entries, o + 8), n);
         }
         // TIFF Technical Note 2 stores shared JPEG tables as an abbreviated
         // JPEG stream in tag 347. Only a bounded, single-strip image can be
@@ -164,7 +173,7 @@ class _Reader {
           } else {
             jpegTables = n <= 4
                 ? Uint8List.fromList(entries.sublist(o + 8, o + 8 + n))
-                : await read(u32(entries, o + 8), n);
+                : await auxiliary(u32(entries, o + 8), n);
           }
         }
         if (!const {
@@ -211,7 +220,18 @@ class _Reader {
           case 0x014a:
           case 0x8769:
             for (var j = 0; j < n; j++) {
-              pending.add(value(j));
+              final next = value(j);
+              if (next == 0 ||
+                  visited.contains(next) ||
+                  pending.contains(next)) {
+                continue;
+              }
+              if (visited.length + pending.length >= maxIfds) {
+                throw const RawPreviewException(
+                  'RAW contains too many TIFF directories.',
+                );
+              }
+              pending.add(next);
             }
             break;
         }

@@ -16,6 +16,64 @@ void main() {
       ? release
       : File('native/c2pa/target/debug/libmusha_c2pa.so').absolute;
   test(
+    'unsupported originals and mismatched headers skip the native library',
+    () async {
+      for (final ext in [
+        'CR2',
+        'cr3',
+        'raf',
+        'rw2',
+        'ORF',
+        'gif',
+        'bmp',
+        'eps',
+        'psd',
+        'heif',
+      ]) {
+        final result = await verifyC2pa(
+          Uint8List(8),
+          'photo.$ext',
+          libraryPath: '/missing',
+        );
+        expect(result['status'], 'unsupported');
+      }
+      for (final ext in ['arw', 'avif', 'nef', 'dng']) {
+        final result = await verifyC2pa(
+          Uint8List(8),
+          'photo.$ext',
+          libraryPath: '/missing',
+        );
+        expect(result['status'], 'error');
+        expect(result['error'], contains('header'));
+      }
+    },
+  );
+  test('original AVIF and ARW use their own SDK handlers', () async {
+    final avif = await File('native/c2pa/tests/fixtures/avif/colors.avif')
+        .readAsBytes();
+    final arw = Uint8List.fromList([
+      73,
+      73,
+      42,
+      0,
+      8,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+    ]);
+    for (final (name, data) in [('a.AVIF', avif), ('b.ARW', arw)]) {
+      final result = await verifyC2pa(data, name, libraryPath: library.path);
+      expect(result['status'], 'absent');
+    }
+  }, skip: !library.existsSync() ? 'Build the native library first' : false);
+
+  test(
     'DNG names use the native DNG handler',
     () async {
       final result = await verifyC2pa(

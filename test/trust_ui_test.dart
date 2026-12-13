@@ -44,6 +44,45 @@ void main() {
     expect(find.text('sequence: 8'), findsOneWidget);
   });
 
+  testWidgets('official chains do not hide tampering or revocation', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: TrustResults(
+              online: true,
+              result: {
+                'status': 'present',
+                'signature': 'valid',
+                'integrity': 'invalid',
+                'online_ocsp_status': 'revoked',
+                'trust': 'trusted',
+                'trust_reason': 'official_list',
+                'timestamp_trust': 'trusted',
+                'timestamp_trust_reason': 'official_list',
+                'trust_list': {
+                  'manifest': {'status': 'current'},
+                  'tsa': {'status': 'current'},
+                },
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    final chains = find.textContaining(
+      'Chain verified against the official list',
+    );
+    expect(chains, findsNWidgets(2));
+    expect(find.text('Original integrity mismatch'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Certificate revoked')).dy,
+      lessThan(tester.getTopLeft(chains.first).dy),
+    );
+  });
+
   testWidgets('missing trust values are unknown', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(

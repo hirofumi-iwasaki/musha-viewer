@@ -10,7 +10,7 @@ Musha Viewer is a read-only Flutter image viewer for desktop and mobile. Version
 
 Starting with version 1.0, versions distributed through app stores may be paid. The source code will remain publicly available.
 
-C2PA verification uses c2pa-rs. Presence, parsing, asset and claim integrity, signature, trust and SDK validation are shown separately. A valid signature does not establish that depicted events are true. Unsupported files, remote credentials, errors and absent credentials are distinct states. Preview and metadata remain usable if verification fails or the native library is unavailable.
+C2PA verification uses c2pa-rs. Presence, parsing, asset and claim integrity, signature, trust and SDK validation are shown separately. A valid signature does not establish that depicted events are true. Unsupported files, remote credentials, errors and absent credentials are distinct states. Verification failures do not block preview or metadata extraction. AVIF previews require the bundled native library.
 
 The app embeds fixed official C2PA manifest and TSA lists and updates them only with an app release. Signer and timestamp chains are reported separately from signature, integrity and revocation. A stale or not-yet-issued list yields an unknown trust result; its NextUpdate is not a certificate expiration date. See [snapshot provenance](native/c2pa/trust/README.md).
 
@@ -33,7 +33,7 @@ Image preview format support:
 
 File selection and navigation recognize PSD and EPS, but recognition does not guarantee that an individual file can be decoded. Metadata and verification use the original file bytes, not the converted preview.
 
-RAW previews are not full RAW development. BigTIFF and non-JPEG embedded previews are unsupported; camera-specific compatibility is limited. RAW TIFF orientation is applied unless the embedded JPEG has EXIF orientation; an extracted TIFF ICC profile is reported but not applied separately. The six added RAW formats have not been verified across camera models; CR3 uses a supported Canon PRVW structure and RW2/ORF use supported structures only. AVIF and ARW are registered for C2PA verification, but signed original fixtures have not established general verification support. CR2, CR3, RAF, RW2 and ORF are not C2PA verification targets. Individual file and platform compatibility requires testing.
+RAW previews are not full RAW development. BigTIFF and non-JPEG embedded previews are unsupported; camera-specific compatibility is limited. RAW TIFF orientation is applied unless the embedded JPEG has EXIF orientation; an extracted TIFF ICC profile is reported but not applied separately. We tested one camera per added RAW format. CR3 supports Canon PRVW and a single JPEG sample in a supported CRAW track. C2PA verification uses original AVIF and ARW data. An AVIF test signature and a change to the image were detected. Camera-signed ARW files still need testing. CR2, CR3, RAF, RW2 and ORF are not C2PA verification targets. Individual file and platform compatibility requires testing.
 
 ### Release targets and builds
 
@@ -61,7 +61,7 @@ Musha Viewer はデスクトップとモバイル向けの閲覧専用 Flutter �
 
 1.0以降は各ストア配布版については有料にする可能性があります。ソースコードは引き続き公開します。
 
-C2PA は c2pa-rs で検証します。存在・解析、アセットとクレームの整合性、署名、信頼、SDK 検証状態を別々に表示します。有効な署名は撮影内容の真実性を保証しません。未対応、外部参照、エラー、未検出は区別します。検証やネイティブライブラリの読込が失敗してもプレビューとメタデータは利用できます。
+C2PA は c2pa-rs で検証します。存在・解析、アセットとクレームの整合性、署名、信頼、SDK 検証状態を別々に表示します。有効な署名は撮影内容の真実性を保証しません。未対応、外部参照、エラー、未検出は区別します。検証に失敗してもプレビューやメタデータの取得は続けます。AVIF 表示には同梱のネイティブライブラリが必要です。
 
 公式 C2PA の署名者・TSA リストを固定版で同梱し、アプリ配布時に更新します。署名者とタイムスタンプの経路、署名、整合性、失効確認は別々に表示します。更新予定を過ぎたリストや発行前のリストでは信頼を不明とし、NextUpdate を証明書の有効期限とは扱いません。[スナップショットの出典](native/c2pa/trust/README.md)を参照してください。
 
@@ -84,7 +84,7 @@ EXIF解析器はマップを返すため同一キーが失われる場合があ�
 
 PSD と EPS はファイル選択とフォルダー移動の対象ですが、個々のファイルのデコードは保証しません。メタデータと検証には変換プレビューではなく元ファイルのバイト列を使います。
 
-RAWプレビューはフルRAW現像ではありません。BigTIFFとJPEG以外の埋め込みプレビューは未対応で、機種別の互換性は限定的です。埋め込みJPEGにEXIFの向きがない場合はRAWのTIFFの向きを適用し、抽出したTIFF ICCプロファイルは表示しますが個別には適用しません。追加した 6 RAW は機種ごとの実写確認が不足しています。CR3 は対応する Canon PRVW、RW2・ORF は対応する構造に限ります。AVIF と ARW は C2PA の検証対象として登録されていますが、署名付き原本による一般的な対応の確認は未完了です。CR2、CR3、RAF、RW2、ORF は C2PA 検証対象外です。ファイルや OS ごとの確認が必要です。
+RAWプレビューはフルRAW現像ではありません。BigTIFFとJPEG以外の埋め込みプレビューは未対応で、機種別の互換性は限定的です。埋め込みJPEGにEXIFの向きがない場合はRAWのTIFFの向きを適用し、抽出したTIFF ICCプロファイルは表示しますが個別には適用しません。追加した RAW 6 形式は各 1 機種の実写で確認しました。CR3 は Canon PRVW と、対応する CRAW トラック内の単一 JPEG を読み取ります。AVIF と ARW は原本で C2PA を検証します。AVIF の試験署名と画像の改変を検出しました。カメラで署名した ARW は未確認です。CR2、CR3、RAF、RW2、ORF は C2PA 検証対象外です。ファイルや OS ごとの確認が必要です。
 
 ### リリース対象とビルド
 
@@ -103,6 +103,8 @@ The Japanese design documents describe the broader planned product. 設計文書
 - [Metadata and C2PA / メタデータとC2PA](docs/METADATA_AND_C2PA.md)
 - [Settings and platforms / 設定とプラットフォーム](docs/SETTINGS_AND_PLATFORMS.md)
 - [Roadmap / ロードマップ](docs/ROADMAP.md)
+- [v0.3.2 design / v0.3.2 設計](docs/DESIGN_0_3_2.md)
+- [v0.3.2 validation results / v0.3.2 検証記録](docs/IMPLEMENTATION_0_3_2.md)
 - [v0.3.1 design / v0.3.1 設計](docs/DESIGN_0_3_1.md)
 - [v0.3.0 delivery plan / v0.3.0 実行計画](docs/PLAN_0_3_0.md)
 - [v0.3.0 validation results / v0.3.0 検証記録](docs/IMPLEMENTATION_0_3_0.md)

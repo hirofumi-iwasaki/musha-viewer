@@ -385,7 +385,10 @@ fn verify_with_resolver(
     online_state: Arc<OnlineState>,
     resolver: Option<Arc<dyn c2pa::http::SyncHttpResolver>>,
 ) -> Value {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs());
     let mut anchors = Vec::new();
     if trust::manifest_current(now) {
         anchors.push(json!({"trust_anchors": include_str!("../trust/C2PA-TRUST-LIST.pem"), "trust_kind": "manifest", "trust_uri": trust::MANIFEST_URI}));
@@ -427,8 +430,10 @@ fn verify_with_resolver(
     };
     let mut value = match Reader::from_context(context).with_stream(mime, Cursor::new(bytes)) {
         Ok(reader) => {
+            let active_codes = reader.validation_results().and_then(|r| r.active_manifest());
+            let credential_warning = trust::credential_warning(active_codes, reader.active_label());
             let (signer_trust, timestamp_trust) = if trust_configured {
-                trust::evaluate(reader.validation_results().and_then(|r| r.active_manifest()), reader.active_label(), now)
+                trust::evaluate(active_codes, reader.active_label(), now)
             } else { (("unknown", "configuration_error"), ("unknown", "configuration_error")) };
             let report: Value = serde_json::from_str(&reader.json()).unwrap_or(Value::Null);
             let validation =
@@ -479,7 +484,24 @@ fn verify_with_resolver(
             } else {
                 "unknown"
             };
-            json!({"status":"present", "signature":signature, "integrity":integrity, "claim_integrity":claim_integrity, "trust":signer_trust.0, "trust_reason":signer_trust.1, "timestamp_trust":timestamp_trust.0, "timestamp_trust_reason":timestamp_trust.1, "online":online, "trust_list":trust::metadata(now), "verified_at_unix":now, "library":"c2pa-rs 0.91.10", "validation_state":format!("{:?}",reader.validation_state()), "validation_results":validation, "manifest":report})
+            json!({
+                "status": "present",
+                "signature": signature,
+                "integrity": integrity,
+                "claim_integrity": claim_integrity,
+                "credential_warning": credential_warning,
+                "trust": signer_trust.0,
+                "trust_reason": signer_trust.1,
+                "timestamp_trust": timestamp_trust.0,
+                "timestamp_trust_reason": timestamp_trust.1,
+                "online": online,
+                "trust_list": trust::metadata(now),
+                "verified_at_unix": now,
+                "library": "c2pa-rs 0.91.10",
+                "validation_state": format!("{:?}", reader.validation_state()),
+                "validation_results": validation,
+                "manifest": report
+            })
         }
         Err(e) => {
             let status = match &e {
@@ -605,7 +627,7 @@ pub unsafe extern "C" fn musha_c2pa_free(value: *mut c_char) {
     }
 }
 
-/// Decodes a TIFF (`kind` 1) or the PSD/PSB composite (`kind` 2) and returns
+/// Decodes TIFF (1), a PSD/PSB composite (2) or a still AVIF (3) and returns
 /// PNG bytes scaled to at most `max_pixels`. On success `*out_len` is set and
 /// the buffer must be released with musha_preview_free. Returns null on error.
 #[no_mangle]
