@@ -2,7 +2,11 @@
 
 ## English
 
-Musha Viewer 0.3.0 is a read-only Flutter image viewer for desktop and mobile. Open one image (or drop it on desktop) to inspect a preview, file information, decoded dimensions, EXIF tags, and a C2PA verification result (offline by default). Use the inspector toggle and divider to change the layout, and the appearance menu for system, light, or dark theme. Inspector preferences and theme are saved locally; desktop window position, normal size, and maximized state are also saved. DNG and NEF can show an embedded JPEG preview; select a folder to navigate supported images in natural filename order. Fit and 100% controls are available. Video, Finder “Open With”, and file history are not implemented.
+Musha Viewer is a read-only Flutter image viewer for desktop and mobile. Version 0.3.1 adds a filmstrip, a shooting information summary, full screen viewing and support for opening one image from Finder on macOS. Finder integration still needs testing on a Mac. Video and file history remain outside this version.
+
+- Open an image with the file picker or drop one on the desktop window. If the folder is accessible, choose a thumbnail or use the arrow keys or horizontal swipes to browse in natural filename order. Some files show a name until opened. DNG and NEF use embedded JPEG previews.
+- The inspector shows available shooting information, file information, decoded dimensions, EXIF tags and C2PA results. Move the divider to resize it. Use Fit or 100% to adjust the preview.
+- Use **View** to toggle the filmstrip, switch themes or enter full screen. Tap or click the photo to reveal the exit button above it. Swipe down while fitted or press Esc to exit. The inspector, filmstrip and theme preferences are saved locally, along with the normal desktop window bounds and maximized state.
 
 Starting with version 1.0, versions distributed through app stores may be paid. The source code will remain publicly available.
 
@@ -30,7 +34,7 @@ RAW previews are not full RAW development. BigTIFF and non-JPEG embedded preview
 
 ### Release targets and builds
 
-Version 0.3.0 targets macOS 27 on Apple Silicon (ad hoc signed), Windows 11 x64 (unsigned ZIP), and Ubuntu 26.04 x64 and ARM64 (`.deb` and `.tar.gz`). Android 10 or later on ARM64 may be released only when a release signing key is available; debug-signed builds are not release artifacts. iOS and iPadOS 27 are build targets only. Platform builds and release checks do not imply physical-device testing. See the [0.3.0 release guide](docs/RELEASE_0_3_0.md) for packaging, signing, installation, and validation.
+Version 0.3.1 targets macOS 27 on Apple Silicon (ad hoc signed), Windows 11 x64 (unsigned ZIP), and Ubuntu 26.04 x64 and ARM64 (`.deb` and `.tar.gz`). Android 10 or later on ARM64 may be released only when a release signing key is available; debug-signed builds are not release artifacts. iOS and iPadOS 27 are build targets only. Platform builds and release checks do not imply physical-device testing. See the [0.3.1 release guide](docs/RELEASE_0_3_1.md) for packaging, signing, installation, and validation.
 
 On desktop, select an image or drop one into the window; on mobile, use the system file picker. Folder access allows previous and next navigation in natural filename order and depends on platform permissions. On macOS the sandbox requests folder access when needed and stores a read-only security-scoped bookmark. Mobile folder access uses the system picker and its grants. Availability can depend on the file provider.
 
@@ -46,7 +50,11 @@ flutter test
 
 ## 日本語
 
-Musha Viewer 0.3.0はデスクトップとモバイル向けの閲覧専用Flutter画像ビューアーです。画像を一つ選択するか、デスクトップでドロップすると、プレビュー、ファイル情報、デコード後の寸法、EXIF、C2PA検証結果（既定ではオフライン）を表示します。インスペクターの表示・幅とシステム／ライト／ダークのテーマを保存し、デスクトップでは通常時のウィンドウ位置・大きさと最大化状態も保存します。DNG・NEFは埋め込みJPEGプレビューを表示でき、フォルダーを選ぶと対応画像をファイル名の自然順で移動できます。画面に合わせる表示と100%表示も利用できます。動画、Finderの「このアプリケーションで開く」、履歴は未実装です。
+Musha Viewer はデスクトップとモバイル向けの閲覧専用 Flutter 画像ビューアーです。0.3.1 ではサムネイル一覧、撮影情報の要約、全画面表示、macOS の Finder から画像を 1 枚開く機能を追加しました。Finder 連携は Mac 実機での確認が必要です。動画とファイル履歴は今回の対象外です。
+
+- ファイル選択またはデスクトップのウィンドウへのドロップで画像を開きます。フォルダーにアクセスできる場合は、サムネイル、左右キー、左右フリックでファイル名の自然順に画像を選べます。開くまで名前だけを表示するファイルもあります。DNG・NEF は埋め込み JPEG を表示します。
+- インスペクターで取得できた撮影情報、ファイル情報、デコード後の寸法、EXIF、C2PA 検証結果を確認できます。仕切りを動かすと幅を調整できます。画像は画面に合わせる表示と 100% 表示に切り替えられます。
+- **表示**メニューでサムネイル一覧、テーマ、全画面表示を切り替えます。全画面で写真をタップまたはクリックすると、その上に終了ボタン用の領域が現れます。画面に合わせた状態で下にフリックするか、Esc キーで戻れます。インスペクター、一覧、テーマの設定と、デスクトップの通常時のウィンドウ位置・大きさ、最大化状態はローカルに保存します。
 
 1.0以降は各ストア配布版については有料にする可能性があります。ソースコードは引き続き公開します。
 
@@ -74,7 +82,7 @@ RAWプレビューはフルRAW現像ではありません。BigTIFFとJPEG以外
 
 ### リリース対象とビルド
 
-0.3.0の対象は、Apple SiliconのmacOS 27（アドホック署名）、Windows 11 x64（署名なしZIP）、Ubuntu 26.04 x64・ARM64（`.deb`と`.tar.gz`）です。Android 10以降のARM64版はリリース署名鍵が利用できる場合のみ配布し、デバッグ署名ビルドはリリース成果物にしません。iOS・iPadOS 27はビルド対象のみです。プラットフォームのビルドやリリース確認は実機試験を意味しません。パッケージ化、署名、インストール、検証は[0.3.0リリースガイド](docs/RELEASE_0_3_0.md)を参照してください。
+0.3.1の対象は、Apple SiliconのmacOS 27（アドホック署名）、Windows 11 x64（署名なしZIP）、Ubuntu 26.04 x64・ARM64（`.deb`と`.tar.gz`）です。Android 10以降のARM64版はリリース署名鍵が利用できる場合のみ配布し、デバッグ署名ビルドはリリース成果物にしません。iOS・iPadOS 27はビルド対象のみです。プラットフォームのビルドやリリース確認は実機試験を意味しません。パッケージ化、署名、インストール、検証は[0.3.1リリースガイド](docs/RELEASE_0_3_1.md)を参照してください。
 
 デスクトップでは画像を選択するかウィンドウにドロップし、モバイルではシステムのファイル選択を使います。フォルダーへのアクセスがあれば自然順で前後の画像に移動できますが、プラットフォームの権限に依存します。macOSのSandboxは必要に応じてフォルダーへのアクセスを求め、読み取り専用のsecurity-scoped bookmarkを保存します。モバイルではシステムのフォルダー選択とその権限を使い、ファイルプロバイダーによって利用可能な操作が異なる場合があります。
 
@@ -89,6 +97,7 @@ The Japanese design documents describe the broader planned product. 設計文書
 - [Metadata and C2PA / メタデータとC2PA](docs/METADATA_AND_C2PA.md)
 - [Settings and platforms / 設定とプラットフォーム](docs/SETTINGS_AND_PLATFORMS.md)
 - [Roadmap / ロードマップ](docs/ROADMAP.md)
+- [v0.3.1 design / v0.3.1 設計](docs/DESIGN_0_3_1.md)
 - [v0.3.0 delivery plan / v0.3.0 実行計画](docs/PLAN_0_3_0.md)
 - [v0.3.0 validation results / v0.3.0 検証記録](docs/IMPLEMENTATION_0_3_0.md)
 

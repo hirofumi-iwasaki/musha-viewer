@@ -13,7 +13,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'directory_navigation.dart';
+import 'filmstrip.dart';
+import 'finder_open.dart';
 import 'folder_access.dart';
+import 'full_screen.dart';
+import 'shooting_information.dart';
 import 'localization.dart';
 
 import 'package:screen_retriever/screen_retriever.dart';
@@ -33,7 +37,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (Platform.isWindows) {
     LocalSourceAccess.offlineCheck = windowsAvailableOffline;
-  } else if (Platform.isIOS) {
+  } else if (Platform.isIOS || Platform.isMacOS) {
     LocalSourceAccess.offlineCheck = DocumentPicker.isAvailableOffline;
   } else if (Platform.isAndroid) {
     SourceAccess.register(contentAccess);
@@ -70,7 +74,13 @@ Future<void> main() async {
       } catch (_) {}
     }
   }
-  runApp(ViewerApp(settings: settings, windowReady: windowReady));
+  runApp(
+    ViewerApp(
+      settings: settings,
+      windowReady: windowReady,
+      finder: Platform.isMacOS ? FinderOpenBridge() : null,
+    ),
+  );
 }
 
 /// Desktop platforms manage windows with `window_manager`; mobile platforms
@@ -178,7 +188,13 @@ AppLifecycleListener registerExitHandler(Future<void> Function() prepare) =>
     );
 
 class ViewerApp extends StatefulWidget {
-  const ViewerApp({super.key, this.settings, this.windowReady = false});
+  const ViewerApp({
+    super.key,
+    this.settings,
+    this.windowReady = false,
+    this.finder,
+  });
+  final FinderOpenBridge? finder;
   final SettingsStore? settings;
   final bool windowReady;
   @override
@@ -194,6 +210,9 @@ class _ViewerAppState extends State<ViewerApp> with WindowListener {
         ),
       );
   late final ViewerController controller = ViewerController(ViewerService());
+  late final fullScreen = FullScreenController(
+    nativeWindow: widget.windowReady,
+  );
   AppLifecycleListener? lifecycle;
   bool closing = false;
   Future<void> windowUpdates = Future.value();
@@ -214,10 +233,20 @@ class _ViewerAppState extends State<ViewerApp> with WindowListener {
   }
 
   Future<void> saveWindow() async {
+    if (fullScreen.active ||
+        fullScreen.transitioning ||
+        await windowManager.isFullScreen()) {
+      return;
+    }
     final maximized = await windowManager.isMaximized();
+    final bounds = maximized ? null : await windowManager.getBounds();
+    if (fullScreen.active ||
+        fullScreen.transitioning ||
+        await windowManager.isFullScreen()) {
+      return;
+    }
     settings.value.maximized = maximized;
-    if (!maximized && !await windowManager.isFullScreen()) {
-      final bounds = await windowManager.getBounds();
+    if (bounds != null) {
       settings.value.width = bounds.width;
       settings.value.height = bounds.height;
       if (windowPositionSupported) {
@@ -229,7 +258,7 @@ class _ViewerAppState extends State<ViewerApp> with WindowListener {
   }
 
   void scheduleWindowSave() {
-    if (closing) return;
+    if (closing || fullScreen.active || fullScreen.transitioning) return;
     windowUpdates = windowUpdates.then((_) async {
       try {
         await saveWindow();
@@ -272,6 +301,7 @@ class _ViewerAppState extends State<ViewerApp> with WindowListener {
   void dispose() {
     if (widget.windowReady) windowManager.removeListener(this);
     lifecycle?.dispose();
+    fullScreen.dispose();
     settings.dispose();
     super.dispose();
   }
@@ -303,7 +333,12 @@ class _ViewerAppState extends State<ViewerApp> with WindowListener {
         useMaterial3: true,
       ),
       themeMode: settings.value.theme,
-      home: ViewerScreen(controller: controller, settings: settings),
+      home: ViewerScreen(
+        controller: controller,
+        settings: settings,
+        fullScreen: fullScreen,
+        finder: widget.finder,
+      ),
     ),
   );
 }
@@ -313,10 +348,14 @@ class ViewerScreen extends StatefulWidget {
     super.key,
     required this.controller,
     this.settings,
+    this.fullScreen,
+    this.finder,
     this.directoryPicker,
     this.filePicker,
   });
   final ViewerController controller;
+  final FullScreenController? fullScreen;
+  final FinderOpenBridge? finder;
   final SettingsStore? settings;
   final Future<String?> Function(String? initialDirectory)? directoryPicker;
   final Future<XFile?> Function()? filePicker;
@@ -329,7 +368,119 @@ String? dropRejection(List<DropItem> files) =>
     ? 'Drop one image file; folders and multiple files are not supported.'
     : null;
 
+enum _ViewAction { fullScreen, filmstrip }
+
 class _ViewerScreenState extends State<ViewerScreen> {
+  late final FullScreenController fullScreen =
+      widget.fullScreen ?? FullScreenController(nativeWindow: false);
+  FinderOpenBridge? get finder => widget.finder;
+  final exitFocus = FocusNode();
+  final viewerFocus = FocusNode();
+  bool showExit = false;
+  bool forceStrip = false;
+  bool wasFullScreen = false;
+  Completer<void>? _pickerClosed;
+  bool get full => fullScreen.active;
+
+  @override
+  void initState() {
+    super.initState();
+    wasFullScreen = full;
+    fullScreen.addListener(_fullScreenChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || finder == null) return;
+      try {
+        await finder!.start(_openExternal, _invalidFile);
+      } on PlatformException {
+        if (mounted) _message('Could not receive Finder requests.');
+      } on MissingPluginException {
+        if (mounted) _message('Could not receive Finder requests.');
+      }
+    });
+  }
+
+  void _message(String text) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(tr(context, text))));
+  }
+
+  void _invalidFile() {
+    if (mounted) _message('Open one supported image file at a time.');
+  }
+
+  void _fullScreenChanged() {
+    if (full == wasFullScreen) return;
+    wasFullScreen = full;
+    setState(() => showExit = false);
+    viewerFocus.requestFocus();
+  }
+
+  Future<void> _setFullScreen(bool value) async {
+    if (fullScreen.transitioning) return;
+    if (!await fullScreen.setActive(value) && mounted) {
+      _message('Could not change full screen mode.');
+    }
+  }
+
+  void _toggleExit({bool focus = false}) {
+    if (!full) return;
+    setState(() => showExit = focus || !showExit);
+    if (focus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && showExit) exitFocus.requestFocus();
+      });
+    } else if (!showExit) {
+      viewerFocus.requestFocus();
+    }
+  }
+
+  void _beginPicker() {
+    _pickerClosed ??= Completer<void>();
+    setState(() => activePickers++);
+  }
+
+  void _endPicker() {
+    if (!mounted) return;
+    setState(() => activePickers--);
+    if (!picking) {
+      _pickerClosed?.complete();
+      _pickerClosed = null;
+    }
+  }
+
+  Future<void> _openExternal(String path) =>
+      _openSelected(path, ++selection, explicit: true);
+
+  Future<void> _openSelected(
+    String path,
+    int request, {
+    required bool explicit,
+  }) async {
+    if (picking) await _pickerClosed!.future;
+    if (!mounted || request != selection) return;
+    if (!isSupportedImagePath(SourceAccess.forId(path).displayName(path))) {
+      _invalidFile();
+      return;
+    }
+    _resetPreview();
+    final open = widget.controller.open(path);
+    if (explicit) {
+      await Future.wait([open, _requestFolderIfNeeded(path, request)]);
+    } else {
+      await open;
+    }
+  }
+
+  void _selectTile(String path, int generation) {
+    final c = widget.controller;
+    if (picking ||
+        generation != c.directoryGeneration ||
+        !c.directoryEntries.any((entry) => entry.id == path)) {
+      return;
+    }
+    unawaited(_openSelected(path, ++selection, explicit: false));
+  }
+
   final transformation = TransformationController();
   int activePickers = 0;
   bool get picking => activePickers > 0;
@@ -373,7 +524,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
     }
     final parent = SourceAccess.forId(path).parentOf(path);
     if (parent == null) return;
-    setState(() => activePickers++);
+    _beginPicker();
     try {
       final granted = await _selectDirectory(parent);
       if (granted == null ||
@@ -391,24 +542,68 @@ class _ViewerScreenState extends State<ViewerScreen> {
         );
       }
     } finally {
-      if (mounted) setState(() => activePickers--);
+      _endPicker();
     }
   }
 
-  void navigate(bool forward) {
-    selection++;
+  void _resetPreview() {
+    showExit = false;
+    actualPixels = null;
     scrollTimer?.cancel();
     scrollHorizontal = scrollVertical = 0;
     transformation.value = Matrix4.identity();
+  }
+
+  void navigate(bool forward) {
+    final c = widget.controller;
+    if (picking || !(forward ? c.canNext : c.canPrevious)) return;
+    selection++;
+    _resetPreview();
     unawaited(
       forward ? widget.controller.next() : widget.controller.previous(),
     );
   }
 
+  Size? actualPixels;
+  double _actualScale(Size size, Size pixels) =>
+      1 /
+      (MediaQuery.devicePixelRatioOf(context) *
+          (size.width / pixels.width).clamp(0.0, size.height / pixels.height));
+
+  void _updateViewport(Size size) {
+    final previous = previewSize;
+    previewSize = size;
+    if (previous == size ||
+        previous.isEmpty ||
+        size.isEmpty ||
+        (!zoomed && actualPixels == null)) {
+      return;
+    }
+    final old = transformation.value;
+    final scale = old.entry(0, 0);
+    final target = actualPixels == null
+        ? scale
+        : _actualScale(size, actualPixels!);
+    double shift(int axis, double before, double after) {
+      final center = (before / 2 - old.entry(axis, 3)) / (before * scale);
+      return target <= 1
+          ? after * (1 - target) / 2
+          : (after * (.5 - center * target)).clamp(after * (1 - target), 0.0);
+    }
+
+    final next = Matrix4.diagonal3Values(target, target, 1)
+      ..setEntry(0, 3, shift(0, previous.width, size.width))
+      ..setEntry(1, 3, shift(1, previous.height, size.height));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && transformation.value == old && previewSize == size) {
+        transformation.value = next;
+      }
+    });
+  }
+
   Future<void> actualSize() async {
     final bytes = widget.controller.bytes;
     if (bytes == null || previewSize.isEmpty) return;
-    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     final codec = await ui.instantiateImageCodec(bytes);
     try {
       final frame = await codec.getNextFrame();
@@ -421,13 +616,8 @@ class _ViewerScreenState extends State<ViewerScreen> {
       }
       frame.image.dispose();
       if (!mounted || widget.controller.bytes != bytes) return;
-      final fit = (previewSize.width / width).clamp(0.0, double.infinity);
-      final scale =
-          1 /
-          ((fit < previewSize.height / height
-                  ? fit
-                  : previewSize.height / height) *
-              pixelRatio);
+      actualPixels = Size(width, height);
+      final scale = _actualScale(previewSize, actualPixels!);
       transformation.value = Matrix4.diagonal3Values(scale, scale, 1)
         ..setEntry(0, 3, previewSize.width * (1 - scale) / 2)
         ..setEntry(1, 3, previewSize.height * (1 - scale) / 2);
@@ -468,14 +658,9 @@ class _ViewerScreenState extends State<ViewerScreen> {
         }
       }
       if (!mounted || request != selection) return;
-      transformation.value = Matrix4.identity();
-      await widget.controller.open(item.path);
-      await widget.controller.waitForDirectoryDiscovery();
-      if (mounted && request == selection) {
-        unawaited(_requestFolderIfNeeded(item.path, request));
-      }
+      await _openSelected(item.path, request, explicit: true);
     } catch (error) {
-      if (mounted) {
+      if (mounted && request == selection) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(tr(context, 'Could not open dropped file: $error')),
@@ -493,6 +678,12 @@ class _ViewerScreenState extends State<ViewerScreen> {
 
   @override
   void dispose() {
+    finder?.dispose();
+    _pickerClosed?.complete();
+    fullScreen.removeListener(_fullScreenChanged);
+    if (widget.fullScreen == null) fullScreen.dispose();
+    exitFocus.dispose();
+    viewerFocus.dispose();
     if (widget.settings == null) settings.dispose();
     scrollTimer?.cancel();
     transformation.dispose();
@@ -502,7 +693,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
 
   Future<void> pick() async {
     final request = ++selection;
-    setState(() => activePickers++);
+    _beginPicker();
     try {
       final images = XTypeGroup(
         label: tr(context, 'Images'),
@@ -521,12 +712,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
                         })
                   : openFile(acceptedTypeGroups: [images])));
       if (file != null && mounted && request == selection) {
-        transformation.value = Matrix4.identity();
-        unawaited(widget.controller.open(file.path));
-        unawaited(_requestFolderIfNeeded(file.path, request));
+        unawaited(_openSelected(file.path, request, explicit: true));
       }
     } catch (error) {
-      if (mounted) {
+      if (mounted && request == selection) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(tr(context, 'Could not open file picker: $error')),
@@ -534,194 +723,256 @@ class _ViewerScreenState extends State<ViewerScreen> {
         );
       }
     } finally {
-      if (mounted) setState(() => activePickers--);
+      _endPicker();
     }
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.controller,
+    listenable: Listenable.merge([widget.controller, settings]),
     builder: (context, _) {
       final c = widget.controller;
-      return Focus(
-        autofocus: true,
-        onKeyEvent: (node, event) {
-          if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
-            return KeyEventResult.ignored;
-          }
-          final focus = FocusManager.instance.primaryFocus?.context;
-          if (focus != null &&
-              focus.findAncestorWidgetOfExactType<EditableText>() != null) {
-            return KeyEventResult.ignored;
-          }
-          if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-            navigate(false);
-            return KeyEventResult.handled;
-          }
-          if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-            navigate(true);
-            return KeyEventResult.handled;
-          }
-          return KeyEventResult.ignored;
+      return PopScope(
+        canPop: !full,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && full) unawaited(_setFullScreen(false));
         },
-        child: Scaffold(
-          appBar: AppBar(
-            bottom: c.directoryStatus == null
+        child: Focus(
+          focusNode: viewerFocus,
+          autofocus: true,
+          onKeyEvent: (node, event) {
+            if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+              return KeyEventResult.ignored;
+            }
+            if (ModalRoute.of(context)?.isCurrent == false || picking) {
+              return KeyEventResult.ignored;
+            }
+            final key = event.logicalKey;
+            if (event is KeyDownEvent) {
+              if (full && key == LogicalKeyboardKey.escape) {
+                unawaited(_setFullScreen(false));
+                return KeyEventResult.handled;
+              }
+              if (full && !showExit && key == LogicalKeyboardKey.tab) {
+                _toggleExit(focus: true);
+                return KeyEventResult.handled;
+              }
+              if ((Platform.isLinux || Platform.isWindows) &&
+                  key == LogicalKeyboardKey.f11) {
+                unawaited(_setFullScreen(!full));
+                return KeyEventResult.handled;
+              }
+            }
+            final focus = FocusManager.instance.primaryFocus?.context;
+            if (focus != null &&
+                focus.findAncestorWidgetOfExactType<EditableText>() != null) {
+              return KeyEventResult.ignored;
+            }
+            if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+              navigate(false);
+              return KeyEventResult.handled;
+            }
+            if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+              navigate(true);
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: Scaffold(
+            backgroundColor: full ? Colors.black : null,
+            appBar: full
                 ? null
-                : PreferredSize(
-                    preferredSize: const Size.fromHeight(36),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
+                : AppBar(
+                    bottom: c.directoryStatus == null
+                        ? null
+                        : PreferredSize(
+                            preferredSize: const Size.fromHeight(36),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 8,
+                              ),
+                              child: Text(tr(context, c.directoryStatus!)),
+                            ),
+                          ),
+                    title: Text(
+                      c.name == null
+                          ? 'Musha Viewer'
+                          : '${c.name}${c.imageCount > 0 && c.currentIndex >= 0 ? '  ${c.currentIndex + 1} / ${c.imageCount}' : ''}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    actions: [
+                      IconButton(
+                        tooltip: tr(context, 'Previous image'),
+                        onPressed: c.canPrevious ? () => navigate(false) : null,
+                        icon: const Icon(Icons.chevron_left),
                       ),
-                      child: Text(tr(context, c.directoryStatus!)),
-                    ),
+                      IconButton(
+                        tooltip: tr(context, 'Next image'),
+                        onPressed: c.canNext ? () => navigate(true) : null,
+                        icon: const Icon(Icons.chevron_right),
+                      ),
+                      if (compact)
+                        IconButton(
+                          tooltip: tr(context, 'Open image'),
+                          onPressed: picking ? null : pick,
+                          icon: const Icon(Icons.folder_open),
+                        )
+                      else
+                        TextButton.icon(
+                          onPressed: picking ? null : pick,
+                          icon: const Icon(Icons.folder_open),
+                          label: Text(tr(context, 'Open image')),
+                        ),
+                      IconButton(
+                        tooltip: tr(context, 'Toggle inspector'),
+                        onPressed: () {
+                          if (inspectorAsSheet) {
+                            unawaited(_showInspectorSheet(c));
+                            return;
+                          }
+                          settings.value.inspectorVisible =
+                              !settings.value.inspectorVisible;
+                          settings.changed();
+                        },
+                        icon: Icon(
+                          inspectorAsSheet
+                              ? Icons.info_outline
+                              : Icons.view_sidebar,
+                        ),
+                      ),
+                      PopupMenuButton<Object>(
+                        tooltip: tr(context, 'View'),
+                        onSelected: (action) {
+                          if (action == _ViewAction.fullScreen) {
+                            unawaited(_setFullScreen(true));
+                            return;
+                          }
+                          setState(() {
+                            if (action == _ViewAction.filmstrip) {
+                              forceStrip = !stripVisible;
+                              settings.value.filmstripVisible = forceStrip;
+                            } else if (action is ThemeMode) {
+                              settings.value.theme = action;
+                            }
+                          });
+                          settings.changed();
+                        },
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: _ViewAction.fullScreen,
+                            child: Text(tr(context, 'Full screen')),
+                          ),
+                          CheckedPopupMenuItem(
+                            value: _ViewAction.filmstrip,
+                            checked: stripVisible,
+                            child: Text(tr(context, 'Filmstrip')),
+                          ),
+                          const PopupMenuDivider(),
+                          for (final mode in ThemeMode.values)
+                            CheckedPopupMenuItem(
+                              checked: settings.value.theme == mode,
+                              value: mode,
+                              child: Text(tr(context, mode.name)),
+                            ),
+                        ],
+                      ),
+                      SizedBox(width: compact ? 4 : 12),
+                    ],
                   ),
-            title: Text(
-              c.name == null
-                  ? 'Musha Viewer'
-                  : '${c.name}${c.imageCount > 0 && c.currentIndex >= 0 ? '  ${c.currentIndex + 1} / ${c.imageCount}' : ''}',
-              overflow: TextOverflow.ellipsis,
-            ),
-            actions: [
-              IconButton(
-                tooltip: tr(context, 'Previous image'),
-                onPressed: c.canPrevious ? () => navigate(false) : null,
-                icon: const Icon(Icons.chevron_left),
-              ),
-              IconButton(
-                tooltip: tr(context, 'Next image'),
-                onPressed: c.canNext ? () => navigate(true) : null,
-                icon: const Icon(Icons.chevron_right),
-              ),
-              if (compact)
-                IconButton(
-                  tooltip: tr(context, 'Open image'),
-                  onPressed: picking ? null : pick,
-                  icon: const Icon(Icons.folder_open),
-                )
-              else
-                TextButton.icon(
-                  onPressed: picking ? null : pick,
-                  icon: const Icon(Icons.folder_open),
-                  label: Text(tr(context, 'Open image')),
-                ),
-              IconButton(
-                tooltip: tr(context, 'Toggle inspector'),
-                onPressed: () {
-                  if (inspectorAsSheet) {
-                    unawaited(_showInspectorSheet(c));
-                    return;
-                  }
-                  settings.value.inspectorVisible =
-                      !settings.value.inspectorVisible;
-                  settings.changed();
+            // Keep content clear of the home indicator and rounded corners.
+            body: SafeArea(
+              top: full,
+              child: DropTarget(
+                onDragEntered: (_) => setState(() => dragging = true),
+                onDragExited: (_) => setState(() => dragging = false),
+                onDragDone: (details) {
+                  setState(() => dragging = false);
+                  unawaited(dropped(details.files));
                 },
-                icon: Icon(
-                  inspectorAsSheet ? Icons.info_outline : Icons.view_sidebar,
-                ),
-              ),
-              PopupMenuButton<ThemeMode>(
-                tooltip: tr(context, 'Appearance'),
-                onSelected: (theme) {
-                  settings.value.theme = theme;
-                  settings.changed();
-                },
-                itemBuilder: (_) => [
-                  for (final mode in ThemeMode.values)
-                    PopupMenuItem(
-                      value: mode,
-                      child: Text(tr(context, mode.name)),
+                child: Stack(
+                  children: [
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        if (full) return _fullPreview(c);
+                        final preview = Column(
+                          children: [
+                            Expanded(child: _preview(c)),
+                            if (stripVisible && c.directoryEntries.length > 1)
+                              Filmstrip(viewer: c, onSelect: _selectTile),
+                          ],
+                        );
+                        final inspector = _inspector(c);
+                        if (!settings.value.inspectorVisible ||
+                            inspectorAsSheet) {
+                          return preview;
+                        }
+                        return constraints.maxWidth < 650
+                            ? Column(
+                                children: [
+                                  Expanded(child: preview),
+                                  SizedBox(
+                                    height: constraints.maxHeight * .42,
+                                    child: inspector,
+                                  ),
+                                ],
+                              )
+                            : Row(
+                                children: [
+                                  Expanded(child: preview),
+                                  MouseRegion(
+                                    cursor: SystemMouseCursors.resizeColumn,
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onHorizontalDragUpdate: (details) {
+                                        setState(() {
+                                          settings.value.inspectorWidth =
+                                              (settings.value.inspectorWidth -
+                                                      details.delta.dx)
+                                                  .clamp(
+                                                    240,
+                                                    (constraints.maxWidth - 200)
+                                                        .clamp(240, 1000),
+                                                  );
+                                          settings.changed();
+                                        });
+                                      },
+                                      // Wider on touch screens so it can be grabbed.
+                                      child: SizedBox(
+                                        width: isDesktop ? 8 : 20,
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: settings.value.inspectorWidth.clamp(
+                                      240,
+                                      constraints.maxWidth - 200,
+                                    ),
+                                    child: inspector,
+                                  ),
+                                ],
+                              );
+                      },
                     ),
-                ],
-              ),
-              SizedBox(width: compact ? 4 : 12),
-            ],
-          ),
-          // Keep content clear of the home indicator and rounded corners.
-          body: SafeArea(
-            top: false,
-            child: DropTarget(
-              onDragEntered: (_) => setState(() => dragging = true),
-              onDragExited: (_) => setState(() => dragging = false),
-              onDragDone: (details) {
-                setState(() => dragging = false);
-                unawaited(dropped(details.files));
-              },
-              child: Stack(
-                children: [
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final preview = _preview(c);
-                      final inspector = _inspector(c);
-                      if (!settings.value.inspectorVisible ||
-                          inspectorAsSheet) {
-                        return preview;
-                      }
-                      return constraints.maxWidth < 650
-                          ? Column(
-                              children: [
-                                Expanded(child: preview),
-                                SizedBox(
-                                  height: constraints.maxHeight * .42,
-                                  child: inspector,
+                    if (dragging)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: ColoredBox(
+                            color: Color(0x88526984),
+                            child: Center(
+                              child: Text(
+                                tr(context, 'Drop one image'),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 28,
                                 ),
-                              ],
-                            )
-                          : Row(
-                              children: [
-                                Expanded(child: preview),
-                                MouseRegion(
-                                  cursor: SystemMouseCursors.resizeColumn,
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onHorizontalDragUpdate: (details) {
-                                      setState(() {
-                                        settings.value.inspectorWidth =
-                                            (settings.value.inspectorWidth -
-                                                    details.delta.dx)
-                                                .clamp(
-                                                  240,
-                                                  (constraints.maxWidth - 200)
-                                                      .clamp(240, 1000),
-                                                );
-                                        settings.changed();
-                                      });
-                                    },
-                                    // Wider on touch screens so it can be grabbed.
-                                    child: SizedBox(width: isDesktop ? 8 : 20),
-                                  ),
-                                ),
-                                SizedBox(
-                                  width: settings.value.inspectorWidth.clamp(
-                                    240,
-                                    constraints.maxWidth - 200,
-                                  ),
-                                  child: inspector,
-                                ),
-                              ],
-                            );
-                    },
-                  ),
-                  if (dragging)
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: ColoredBox(
-                          color: Color(0x88526984),
-                          child: Center(
-                            child: Text(
-                              tr(context, 'Drop one image'),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 28,
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -730,9 +981,50 @@ class _ViewerScreenState extends State<ViewerScreen> {
     },
   );
 
+  bool get shortSplit {
+    final size = MediaQuery.sizeOf(context);
+    return isDesktop &&
+        size.width < 650 &&
+        settings.value.inspectorVisible &&
+        (size.height -
+                    kToolbarHeight -
+                    MediaQuery.paddingOf(context).vertical -
+                    (widget.controller.directoryStatus == null ? 0 : 36)) *
+                .58 <
+            248;
+  }
+
+  bool get stripVisible =>
+      settings.value.filmstripVisible && (!shortSplit || forceStrip);
+
+  Widget _fullPreview(ViewerController c) {
+    final preview = _preview(c);
+    return Column(
+      children: [
+        if (showExit || (c.bytes == null && !c.loading))
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: FilledButton.tonalIcon(
+                focusNode: exitFocus,
+                onPressed: () => _setFullScreen(false),
+                icon: const Icon(Icons.fullscreen_exit),
+                label: Text(tr(context, 'Exit full screen')),
+              ),
+            ),
+          ),
+        Expanded(child: preview),
+      ],
+    );
+  }
+
   /// Phones show the inspector as a bottom sheet instead of a split view.
   bool get inspectorAsSheet =>
-      !isDesktop && MediaQuery.sizeOf(context).width < 650;
+      (!isDesktop && MediaQuery.sizeOf(context).width < 650) ||
+      (shortSplit &&
+          forceStrip &&
+          widget.controller.directoryEntries.length > 1);
 
   /// Compact toolbar for narrow screens.
   bool get compact => MediaQuery.sizeOf(context).width < 600;
@@ -754,6 +1046,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
 
   /// Double tap or double click zooms in around the point, or back to fit.
   void _toggleZoom(Offset focus) {
+    actualPixels = null;
     if (zoomed) {
       setState(() => transformation.value = Matrix4.identity());
       return;
@@ -769,7 +1062,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
   }
 
   Widget _preview(ViewerController c) => ColoredBox(
-    color: const Color(0xff20252b),
+    color: full ? Colors.black : const Color(0xff20252b),
     child: Stack(
       children: [
         Positioned.fill(
@@ -778,7 +1071,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
               : c.bytes != null
               ? LayoutBuilder(
                   builder: (context, constraints) {
-                    previewSize = constraints.biggest;
+                    _updateViewport(constraints.biggest);
                     return Listener(
                       onPointerDown: (event) {
                         if (event.kind != PointerDeviceKind.touch) return;
@@ -799,7 +1092,14 @@ class _ViewerScreenState extends State<ViewerScreen> {
                         }
                       },
                       onPointerUp: (event) {
-                        if (touchGestureEligible &&
+                        if (touchPointers.contains(event.pointer) &&
+                            touchGestureEligible &&
+                            !zoomed &&
+                            full &&
+                            swipeVertical > 55 &&
+                            swipeVertical > swipeDistance.abs()) {
+                          unawaited(_setFullScreen(false));
+                        } else if (touchGestureEligible &&
                             !zoomed &&
                             swipeDistance.abs() > 80 &&
                             swipeDistance.abs() > swipeVertical.abs()) {
@@ -827,6 +1127,12 @@ class _ViewerScreenState extends State<ViewerScreen> {
                       },
                       onPointerPanZoomEnd: (_) {
                         if (panZoomEligible &&
+                            !zoomed &&
+                            full &&
+                            swipeVertical > 55 &&
+                            swipeVertical > swipeDistance.abs()) {
+                          unawaited(_setFullScreen(false));
+                        } else if (panZoomEligible &&
                             !zoomed &&
                             swipeDistance.abs() > 60 &&
                             swipeDistance.abs() > swipeVertical.abs()) {
@@ -856,6 +1162,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
                         );
                       },
                       child: GestureDetector(
+                        onTap: full ? _toggleExit : null,
                         onDoubleTapDown: (details) =>
                             doubleTapPosition = details.localPosition,
                         onDoubleTap: () => _toggleZoom(doubleTapPosition),
@@ -864,6 +1171,9 @@ class _ViewerScreenState extends State<ViewerScreen> {
                           panEnabled: zoomed,
                           minScale: 0.01,
                           maxScale: 100,
+                          onInteractionUpdate: (details) {
+                            if (details.scale != 1) actualPixels = null;
+                          },
                           onInteractionEnd: (_) => setState(() {}),
                           child: SizedBox.expand(
                             child: _orientedPreview(
@@ -894,7 +1204,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
                   ),
                 ),
         ),
-        if (c.bytes != null)
+        if (!full && c.bytes != null)
           Positioned(
             right: 12,
             bottom: 12,
@@ -902,8 +1212,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 FilledButton.tonalIcon(
-                  onPressed: () =>
-                      setState(() => transformation.value = Matrix4.identity()),
+                  onPressed: () => setState(() {
+                    actualPixels = null;
+                    transformation.value = Matrix4.identity();
+                  }),
                   icon: const Icon(Icons.fit_screen),
                   label: Text(tr(context, 'Fit')),
                 ),
@@ -948,6 +1260,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
       child: Builder(
         builder: (context) {
           final header = <Widget>[
+            Material(
+              color: Colors.transparent,
+              child: ShootingInformation(entries: c.exifEntries),
+            ),
             if (c.c2paVisibility) ...[
               Text(
                 tr(context, 'Content Credentials (C2PA)'),

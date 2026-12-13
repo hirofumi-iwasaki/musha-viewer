@@ -14,7 +14,15 @@ import 'raw_preview.dart';
 import 'source_access.dart';
 
 class MetadataEntry {
-  const MetadataEntry(this.group, this.key, this.value);
+  const MetadataEntry(
+    this.group,
+    this.key,
+    this.value, {
+    this.tag,
+    this.rawValues,
+  });
+  final int? tag;
+  final List<Object>? rawValues;
   final String group;
   final String key;
   final String value;
@@ -144,9 +152,47 @@ Uint8List extractEpsTiffPreview(Uint8List bytes) {
 
 Future<List<MetadataEntry>> _extractExif(Uint8List bytes) async {
   final tags = await readExifFromBytes(bytes);
+  List<Object>? summaryValues(String key, IfdTag tag) {
+    const imageTags = {0x010f, 0x0110};
+    const exifTags = {
+      0xa433,
+      0xa434,
+      0x829d,
+      0x829a,
+      0x8827,
+      0x8833,
+      0x920a,
+      0x9003,
+      0x9011,
+    };
+    final isImage = key.startsWith('Image ') && imageTags.contains(tag.tag);
+    final isExif = key.startsWith('EXIF ') && exifTags.contains(tag.tag);
+    if (!isImage && !isExif) return null;
+    final values = tag.values;
+    if (values is IfdBytes) {
+      // Metadata strings are bounded independently of embedded binary data.
+      if (values.length > 4096) return null;
+      return values.bytes.toList();
+    }
+    if (values is IfdInts && values.ints.isNotEmpty) return [values.ints.first];
+    if (values is IfdRatios && values.ratios.isNotEmpty) {
+      final ratio = values.ratios.first;
+      return [
+        [ratio.numerator, ratio.denominator],
+      ];
+    }
+    return null;
+  }
+
   return [
     for (final tag in tags.entries)
-      MetadataEntry('EXIF', tag.key, tag.value.printable),
+      MetadataEntry(
+        'EXIF',
+        tag.key,
+        tag.value.printable,
+        tag: tag.value.tag,
+        rawValues: summaryValues(tag.key, tag.value),
+      ),
   ];
 }
 
@@ -184,6 +230,81 @@ class ViewerController extends ChangeNotifier {
   int _session = 0;
   int _directorySession = 0;
   DirectoryNavigation? _directory;
+  List<SourceEntry> _directoryEntries = const [];
+  Map<String, SourceEntry> _directoryById = const {};
+  int _directoryGeneration = 0;
+  List<SourceEntry> get directoryEntries => _directoryEntries;
+  int get directoryGeneration => _directoryGeneration;
+  final Map<String, Future<_CachedPreview>> _previewLoads = {};
+
+  void _clearDirectory() {
+    _directory = null;
+    _directoryEntries = const [];
+    _directoryById = const {};
+    _previewLoads.clear();
+    _directoryGeneration++;
+    _directorySession++;
+    _previewCache.invalidate();
+  }
+
+  Future<({Uint8List bytes, int? orientation, int size, DateTime modified})?>
+  thumbnailSource(String path, int generation) async {
+    final entry = _directoryById[path];
+    if (_disposed || generation != _directoryGeneration || entry == null) {
+      return null;
+    }
+    if (!RegExp(
+      r'\.(jpe?g|png|gif|webp|bmp|dng|nef)$',
+      caseSensitive: false,
+    ).hasMatch(entry.name)) {
+      return null;
+    }
+    try {
+      final access = SourceAccess.forId(path);
+      if (!await access.isAvailableOffline(path)) return null;
+      if (_disposed || generation != _directoryGeneration) return null;
+      var preview = _previewCache.get(path);
+      if (preview != null) {
+        final stat = await access.stat(path);
+        if (!stat.isFile ||
+            stat.size != preview.size ||
+            stat.modified != preview.modified) {
+          preview = null;
+        }
+      }
+      preview ??= await _sharedPreview(path);
+      if (_disposed || generation != _directoryGeneration) {
+        return null;
+      }
+      return (
+        bytes: preview.bytes,
+        orientation: preview.raw == null || preview.raw!.hasJpegExifOrientation
+            ? null
+            : preview.raw!.orientation,
+        size: preview.size,
+        modified: preview.modified,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<_CachedPreview> _sharedPreview(String path) {
+    final existing = _previewLoads[path];
+    if (existing != null) return existing;
+    final future = _loadPreview(path);
+    _previewLoads[path] = future;
+    future.then(
+      (_) {
+        if (identical(_previewLoads[path], future)) _previewLoads.remove(path);
+      },
+      onError: (Object _, StackTrace _) {
+        if (identical(_previewLoads[path], future)) _previewLoads.remove(path);
+      },
+    );
+    return future;
+  }
+
   final _previewCache = AdjacentPreviewCache<_CachedPreview>(
     sizeOf: (p) => p.bytes.length + (p.raw?.iccProfile?.length ?? 0),
   );
@@ -214,6 +335,8 @@ class ViewerController extends ChangeNotifier {
   Future<void> retryDirectory() async {
     final path = _currentPath;
     if (path == null) return;
+    _clearDirectory();
+    notifyListeners();
     final request = ++_directorySession;
     final discovery = _discoverDirectory(path, _session, request);
     _directoryDiscovery = discovery;
@@ -235,6 +358,11 @@ class ViewerController extends ChangeNotifier {
         );
       }
       _directory = directory;
+      _directoryById = {for (final entry in entries) entry.id: entry};
+      _directoryEntries = List.unmodifiable(
+        directory.paths.map((id) => _directoryById[id]!),
+      );
+      _directoryGeneration++;
       directoryStatus = null;
       notifyListeners();
       _prefetch();
@@ -295,12 +423,12 @@ class ViewerController extends ChangeNotifier {
 
   void _prefetch() {
     final directory = _directory;
-    if (directory == null) return;
+    if (directory == null || loading) return;
     unawaited(
       _previewCache.prefetch([
         if (directory.previous != null) directory.previous!,
         if (directory.next != null) directory.next!,
-      ], _loadPreview),
+      ], _sharedPreview),
     );
   }
 
@@ -375,26 +503,8 @@ class ViewerController extends ChangeNotifier {
     final id = ++_session;
     _currentPath = path;
     if (_directory != null && !_directory!.select(path)) {
-      _directory = null;
-      _directorySession++;
-      _previewCache.invalidate();
+      _clearDirectory();
     }
-    var cached = _previewCache.get(path);
-    if (cached != null) {
-      try {
-        final stat = await SourceAccess.forId(path).stat(path);
-        if (!_current(id)) return;
-        if (!stat.isFile ||
-            stat.size != cached.size ||
-            stat.modified != cached.modified) {
-          cached = null;
-        }
-      } catch (_) {
-        if (!_current(id)) return;
-        cached = null;
-      }
-    }
-    _prefetch();
     previewOrientation = null;
     name = SourceAccess.forId(path).displayName(path);
     bytes = null;
@@ -413,6 +523,30 @@ class ViewerController extends ChangeNotifier {
     c2paStatus = 'Verifying…';
     directoryStatus = null;
     notifyListeners();
+    var cached = _previewCache.get(path);
+    final pending = _previewLoads[path];
+    if (cached == null && pending != null) {
+      try {
+        cached = await pending;
+      } catch (_) {
+        // Speculative reads have stricter limits than an explicit open.
+      }
+      if (!_current(id)) return;
+    }
+    if (cached != null) {
+      try {
+        final stat = await SourceAccess.forId(path).stat(path);
+        if (!_current(id)) return;
+        if (!stat.isFile ||
+            stat.size != cached.size ||
+            stat.modified != cached.modified) {
+          cached = null;
+        }
+      } catch (_) {
+        if (!_current(id)) return;
+        cached = null;
+      }
+    }
     _directoryDiscovery = null;
     if (_directory == null) {
       final request = ++_directorySession;
@@ -434,6 +568,7 @@ class ViewerController extends ChangeNotifier {
     if (_isRaw(path)) {
       await _openRaw(path, id, cached);
       await info;
+      if (_current(id)) _prefetch();
       return;
     }
     try {
@@ -518,6 +653,7 @@ class ViewerController extends ChangeNotifier {
       });
     }
     await info;
+    if (_current(id)) _prefetch();
   }
 
   Future<void> _openRaw(String path, int id, _CachedPreview? cached) async {
@@ -628,8 +764,7 @@ class ViewerController extends ChangeNotifier {
     _disposed = true;
     _onlineBytes = null;
     _session++;
-    _directorySession++;
-    _previewCache.invalidate();
+    _clearDirectory();
     super.dispose();
   }
 }

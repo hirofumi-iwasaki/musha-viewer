@@ -118,7 +118,13 @@ void main() {
     );
     await tester.pump();
     expect(find.byType(Image), findsOneWidget);
-    await tester.drag(find.byType(ListView), const Offset(0, -500));
+    expect(find.text('Shooting information'), findsOneWidget);
+    await tester.drag(
+      find.byWidgetPredicate(
+        (w) => w is ListView && w.scrollDirection == Axis.vertical,
+      ),
+      const Offset(0, -320),
+    );
     await tester.pump();
     expect(find.text('3 × 2 pixels'), findsOneWidget);
   });

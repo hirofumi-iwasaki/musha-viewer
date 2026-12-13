@@ -14,6 +14,7 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     folderAccess.register(with: flutterViewController.engine.binaryMessenger, window: self)
+    (NSApp.delegate as? AppDelegate)?.finderOpen.register(with: flutterViewController.engine.binaryMessenger)
 
     let previewQueue = DispatchQueue(label: "musha-viewer.image-preview")
     let previewChannel = FlutterMethodChannel(
@@ -77,6 +78,16 @@ final class FolderAccess {
         return
       }
       switch call.method {
+      case "isAvailableOffline":
+        let path = (call.arguments as? [String: Any])?["path"] as? String
+        guard let path = path,
+              let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [
+                .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey
+              ]), let ubiquitous = values.isUbiquitousItem else {
+          result(false)
+          return
+        }
+        result(!ubiquitous || values.ubiquitousItemDownloadingStatus == .current)
       case "restore":
         result(self.restore())
       case "request":
