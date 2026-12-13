@@ -5,7 +5,7 @@ FROM debian:trixie-slim
 RUN --mount=type=secret,id=system_ca,required=true \
     apt-get -o Acquire::https::CaInfo=/run/secrets/system_ca update && \
     apt-get -o Acquire::https::CaInfo=/run/secrets/system_ca install -y --no-install-recommends \
-      ca-certificates build-essential clang cmake curl git libgtk-3-dev liblzma-dev \
+      ca-certificates build-essential clang cmake nasm openssl curl git libgtk-3-dev liblzma-dev \
       libsecret-1-dev ninja-build pkg-config unzip xz-utils \
       xvfb xauth xdotool imagemagick python3 && \
     rm -rf /var/lib/apt/lists/*

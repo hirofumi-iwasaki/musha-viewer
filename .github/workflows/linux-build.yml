@@ -37,7 +37,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates curl git unzip xz-utils zip build-essential clang cmake \
+            ca-certificates curl git unzip xz-utils zip build-essential clang cmake nasm openssl \
             ninja-build pkg-config libgtk-3-dev liblzma-dev python3 file binutils xvfb xauth xdotool libgl1-mesa-dri libegl-mesa0 libgles2 jq
           git config --global --add safe.directory '*'
       - uses: actions/checkout@v6
@@ -68,6 +68,10 @@ jobs:
         run: |
           flutter pub get --enforce-lockfile
           flutter analyze
+      - name: Check the bundled C2PA trust lists
+        run: |
+          python3 scripts/trust-list.py validate
+          python3 scripts/test-trust-list.py
       - name: Test native library
         run: cargo test --locked --manifest-path native/c2pa/Cargo.toml
       - name: Build

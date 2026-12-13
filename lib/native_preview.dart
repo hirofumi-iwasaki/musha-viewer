@@ -9,7 +9,8 @@ import 'c2pa.dart';
 /// Formats decoded by the bundled Rust decoder where the platform cannot.
 enum NativePreviewKind {
   tiff(1),
-  psd(2);
+  psd(2),
+  avif(3);
 
   const NativePreviewKind(this.code);
   final int code;
@@ -59,6 +60,11 @@ Uint8List _decode((Uint8List, int, int, String?) input) {
     data.asTypedList(input.$1.length).setAll(0, input.$1);
     final result = decode(data, input.$1.length, input.$2, input.$3, outLength);
     if (result == nullptr) {
+      if (input.$2 == NativePreviewKind.avif.code) {
+        throw const FormatException(
+          'Cannot decode AVIF. Only 8 or 10 bit SDR still images within the size limit are supported.',
+        );
+      }
       throw const FormatException('The image could not be decoded');
     }
     try {

@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 
+import 'image_format.dart';
+
 typedef _VerifyNative = Pointer<Utf8> Function(
   Pointer<Uint8>,
   IntPtr,
@@ -60,6 +62,18 @@ Future<Map<String, dynamic>> verifyC2paOnline(
 }) => compute(_verify, (bytes, name, libraryPath, true));
 
 Map<String, dynamic> _verify((Uint8List, String, String?, bool) input) {
+  final format = ImageFormat.fromName(input.$2);
+  final mediaType = format?.c2paMime;
+  if (mediaType == null) {
+    return {'status': 'unsupported', 'online': input.$4};
+  }
+  if (!format!.matchesHeader(input.$1)) {
+    return {
+      'status': 'error',
+      'online': input.$4,
+      'error': 'File header does not match the extension.',
+    };
+  }
   final library = input.$3 != null
       ? DynamicLibrary.open(input.$3!)
       : openC2paLibrary();
@@ -72,21 +86,7 @@ Map<String, dynamic> _verify((Uint8List, String, String?, bool) input) {
       );
   final data = calloc<Uint8>(input.$1.length);
   data.asTypedList(input.$1.length).setAll(0, input.$1);
-  final extension = input.$2.toLowerCase().split('.').last;
-  final mime =
-      ({
-                'jpg': 'image/jpeg',
-                'jpeg': 'image/jpeg',
-                'png': 'image/png',
-                'webp': 'image/webp',
-                'heic': 'image/heic',
-                'tif': 'image/tiff',
-                'tiff': 'image/tiff',
-                'dng': 'image/x-adobe-dng',
-                'nef': 'image/x-nikon-nef',
-              }[extension] ??
-              'application/octet-stream')
-          .toNativeUtf8();
+  final mime = mediaType.toNativeUtf8();
   try {
     final result = verify(data, input.$1.length, mime);
     if (result == nullptr) throw StateError('C2PA engine returned no result');

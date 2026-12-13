@@ -18,6 +18,9 @@ if [ -z "${ANDROID_NDK_HOME:-}" ]; then
   fi
 fi
 : "${ANDROID_PLATFORM:=29}"
+export ANDROID_PLATFORM
+export CMAKE_TOOLCHAIN_FILE_aarch64_linux_android="$repo_dir/scripts/android-avif.cmake"
+export CMAKE_TOOLCHAIN_FILE_x86_64_linux_android="$repo_dir/scripts/android-avif.cmake"
 abis=${MUSHA_ANDROID_ABIS:-"arm64-v8a x86_64"}
 set --
 for abi in $abis; do

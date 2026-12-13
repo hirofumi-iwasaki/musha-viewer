@@ -14,6 +14,10 @@
 				<string>com.microsoft.bmp</string><string>public.heic</string>
 				<string>public.heif</string><string>public.tiff</string>
 				<string>com.adobe.photoshop-image</string><string>com.adobe.encapsulated-postscript</string>
+				<string>public.avif</string>
+				<string>com.canon.cr2-raw-image</string><string>com.canon.cr3-raw-image</string>
+				<string>com.sony.arw-raw-image</string><string>com.fuji.raw-image</string>
+				<string>com.panasonic.rw2-raw-image</string><string>com.olympus.raw-image</string>
 				<string>com.adobe.raw-image</string><string>com.nikon.raw-image</string>
 			</array>
 		</dict>

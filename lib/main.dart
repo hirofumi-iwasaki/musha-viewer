@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'dart:ui' show AppExitResponse;
@@ -19,6 +18,7 @@ import 'folder_access.dart';
 import 'full_screen.dart';
 import 'shooting_information.dart';
 import 'localization.dart';
+import 'trust_ui.dart';
 
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
@@ -1271,73 +1271,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
               ),
               Text(tr(context, c.c2paStatus)),
               if (c.c2paResult case final result?) ...[
-                Text(
-                  tr(
-                    context,
-                    'Credentials: ${switch (result['status']) {
-                      'present' => 'present',
-                      'absent' => 'not detected',
-                      'remote' => 'remote reference',
-                      _ => 'unknown',
-                    }}',
-                  ),
-                ),
-                Text(
-                  tr(
-                    context,
-                    'Parsing: ${switch (result['status']) {
-                      'present' => 'completed',
-                      'absent' => 'no embedded manifest found',
-                      'remote' => 'remote manifest not fetched',
-                      'unsupported' => 'unsupported format',
-                      'error' => 'failed',
-                      _ => 'unknown',
-                    }}',
-                  ),
-                ),
-                Text(
-                  tr(
-                    context,
-                    'Asset integrity: ${result['integrity'] ?? 'unknown'}',
-                  ),
-                ),
-                Text(
-                  tr(
-                    context,
-                    'Claim integrity: ${result['claim_integrity'] ?? 'unknown'}',
-                  ),
-                ),
-                Text(
-                  tr(
-                    context,
-                    'SDK validation: ${result['validation_state'] ?? 'unknown'}',
-                  ),
-                ),
-                Text(
-                  tr(context, 'Signature: ${result['signature'] ?? 'unknown'}'),
-                ),
-                Text(
-                  tr(
-                    context,
-                    'Trust: ${result['trust'] ?? 'unknown'} (no general C2PA trust list configured)',
-                  ),
-                ),
-                Text(tr(context, 'Offline verification: no online lookup')),
-                if (result['error'] != null)
-                  SelectableText(tr(context, 'Error: ${result['error']}')),
-                if (result['error_code'] != null)
-                  SelectableText(tr(context, 'Code: ${result['error_code']}')),
-                Material(
-                  color: Colors.transparent,
-                  child: ExpansionTile(
-                    title: Text(tr(context, 'Verification details')),
-                    children: [
-                      SelectableText(
-                        const JsonEncoder.withIndent('  ').convert(result),
-                      ),
-                    ],
-                  ),
-                ),
+                TrustResults(result: result),
               ],
             ],
             if (c.canVerifyOnline ||
@@ -1365,84 +1299,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
               ),
               if (c.onlineStatus != null) Text(tr(context, c.onlineStatus!)),
               if (c.onlineResult case final online?) ...[
-                if (online['online_complete'] == false)
-                  Text(
-                    tr(context, 'Online verification incomplete'),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                if (online['online_request_count'] is num)
-                  Text(
-                    tr(
-                      context,
-                      'Online request attempts: ${online['online_request_count']}',
-                    ),
-                  ),
-                if (online['online_hosts'] is List)
-                  Text(
-                    tr(
-                      context,
-                      'Requested hosts (may not have been contacted): '
-                      '${(online['online_hosts'] as List).whereType<String>().where((host) => RegExp(r'^[a-zA-Z0-9.:-]+$').hasMatch(host)).join(', ')}',
-                    ),
-                  ),
-                Text(
-                  tr(
-                    context,
-                    'Online credentials: ${online['status'] ?? 'unknown'}',
-                  ),
-                ),
-                Text(
-                  tr(
-                    context,
-                    'Online asset integrity: ${online['integrity'] ?? 'unknown'}',
-                  ),
-                ),
-                Text(
-                  tr(
-                    context,
-                    'Online claim integrity: ${online['claim_integrity'] ?? 'unknown'}',
-                  ),
-                ),
-                Text(
-                  tr(
-                    context,
-                    'Embedded/local SDK validation: ${online['validation_state'] ?? 'unknown'}',
-                  ),
-                ),
-                Text(
-                  tr(
-                    context,
-                    'Online signature: ${online['signature'] ?? 'unknown'}',
-                  ),
-                ),
-                Text(
-                  tr(
-                    context,
-                    'Online trust: ${online['trust'] ?? 'unknown'} (no general C2PA trust list configured)',
-                  ),
-                ),
-                if (online['error'] != null)
-                  SelectableText(
-                    tr(context, 'Online error: ${online['error']}'),
-                  ),
-                if (online['error_code'] != null)
-                  SelectableText(
-                    tr(context, 'Online code: ${online['error_code']}'),
-                  ),
-                Material(
-                  color: Colors.transparent,
-                  child: ExpansionTile(
-                    title: Text(tr(context, 'Online verification details')),
-                    children: [
-                      SelectableText(
-                        const JsonEncoder.withIndent('  ').convert(online),
-                      ),
-                    ],
-                  ),
-                ),
+                TrustResults(result: online, online: true),
               ],
             ],
             if (settings.warning != null) Text(tr(context, settings.warning!)),

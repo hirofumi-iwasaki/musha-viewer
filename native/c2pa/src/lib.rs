@@ -1,4 +1,5 @@
 mod preview;
+mod trust;
 
 use c2pa::{Context, Error, Reader, Settings};
 use serde_json::{json, Value};
@@ -384,32 +385,51 @@ fn verify_with_resolver(
     online_state: Arc<OnlineState>,
     resolver: Option<Arc<dyn c2pa::http::SyncHttpResolver>>,
 ) -> Value {
-    let settings = match Settings::new()
-        .with_value("trust.anchors", json!([{ "trust_anchors": include_str!("../trust/leica-c2pa-root.pem"), "trust_kind": "manifest", "trust_uri": "https://certs.leica.systems/cgi-bin/Leica_C2PA_Root_CA.crt" }]))
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs());
+    let mut anchors = Vec::new();
+    if trust::manifest_current(now) {
+        anchors.push(json!({"trust_anchors": include_str!("../trust/C2PA-TRUST-LIST.pem"), "trust_kind": "manifest", "trust_uri": trust::MANIFEST_URI}));
+    }
+    if trust::tsa_current(now) {
+        anchors.push(json!({"trust_anchors": include_str!("../trust/C2PA-TSA-TRUST-LIST.pem"), "trust_kind": "tsa", "trust_uri": trust::TSA_URI}));
+    }
+    let configure = |anchors: Value, verify_trust: bool| Settings::new()
+        .with_value("trust.anchors", anchors)
         .and_then(|s| s.with_value("verify.verify_after_reading", true))
-        .and_then(|s| s.with_value("verify.verify_trust", false))
-        .and_then(|s| s.with_value("verify.verify_timestamp_trust", false))
+        .and_then(|s| s.with_value("verify.verify_trust", verify_trust))
+        // Keep timestamp trust enforcement enabled even with an expired list:
+        // an untrusted timestamp must not establish a historical signing time.
+        .and_then(|s| s.with_value("verify.verify_timestamp_trust", true))
         .and_then(|s| s.with_value("verify.ocsp_fetch", online))
         .and_then(|s| s.with_value("verify.ocsp_fetch_should_override", online))
-        .and_then(|s| s.with_value("verify.remote_manifest_fetch", online))
-    {
-        Ok(s) => s,
-        Err(e) => return json!({"status":"error", "error":e.to_string()}),
+        .and_then(|s| s.with_value("verify.remote_manifest_fetch", online));
+    let (settings, mut trust_configured) = match configure(json!(anchors), true) {
+        Ok(s) => (s, true),
+        Err(_) => match configure(json!([]), false) {
+            Ok(s) => (s, false),
+            Err(e) => return json!({"status":"error", "trust":"unknown", "trust_reason":"configuration_error", "error":e.to_string()}),
+        },
     };
     let context = match Context::new().with_settings(settings) {
-        Ok(c) => {
-            if online {
-                c.with_resolver(
-                    resolver.unwrap_or_else(|| Arc::new(OnlineResolver(online_state.clone()))),
-                )
-            } else {
-                c.with_resolver(OfflineResolver)
+        Ok(c) => c,
+        Err(_) => {
+            trust_configured = false;
+            match configure(json!([]), false).and_then(|s| Context::new().with_settings(s)) {
+                Ok(c) => c,
+                Err(e) => return json!({"status":"error", "trust":"unknown", "trust_reason":"configuration_error", "error":e.to_string()}),
             }
         }
-        Err(e) => return json!({"status":"error", "error":e.to_string()}),
+    };
+    let context = if online {
+        context.with_resolver(resolver.unwrap_or_else(|| Arc::new(OnlineResolver(online_state.clone()))))
+    } else {
+        context.with_resolver(OfflineResolver)
     };
     let mut value = match Reader::from_context(context).with_stream(mime, Cursor::new(bytes)) {
         Ok(reader) => {
+            let (signer_trust, timestamp_trust) = if trust_configured {
+                trust::evaluate(reader.validation_results().and_then(|r| r.active_manifest()), reader.active_label(), now)
+            } else { (("unknown", "configuration_error"), ("unknown", "configuration_error")) };
             let report: Value = serde_json::from_str(&reader.json()).unwrap_or(Value::Null);
             let validation =
                 serde_json::to_value(reader.validation_results()).unwrap_or(Value::Null);
@@ -459,7 +479,7 @@ fn verify_with_resolver(
             } else {
                 "unknown"
             };
-            json!({"status":"present", "signature":signature, "integrity":integrity, "claim_integrity":claim_integrity, "trust":"unknown", "online":online, "trust_list":null, "verified_at_unix":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs()), "library":"c2pa-rs 0.91.10", "validation_state":format!("{:?}",reader.validation_state()), "validation_results":validation, "manifest":report})
+            json!({"status":"present", "signature":signature, "integrity":integrity, "claim_integrity":claim_integrity, "trust":signer_trust.0, "trust_reason":signer_trust.1, "timestamp_trust":timestamp_trust.0, "timestamp_trust_reason":timestamp_trust.1, "online":online, "trust_list":trust::metadata(now), "verified_at_unix":now, "library":"c2pa-rs 0.91.10", "validation_state":format!("{:?}",reader.validation_state()), "validation_results":validation, "manifest":report})
         }
         Err(e) => {
             let status = match &e {
@@ -506,7 +526,7 @@ fn verify_with_resolver(
             Value::Null
         };
         value["online_error"] = json!(error.or(if !attempted && !status_failure {
-            Some("No network lookup was requested; revocation and trust are unconfirmed")
+            Some("No network lookup was requested; revocation is unconfirmed")
         } else if status_failure
             || validation_unavailable
             || !ocsp_accepted
@@ -966,7 +986,7 @@ mod tests {
         assert_eq!(report["online_hosts"], json!([]));
         assert_eq!(
             report["online_error"],
-            "No network lookup was requested; revocation and trust are unconfirmed"
+            "No network lookup was requested; revocation is unconfirmed"
         );
         assert_eq!(state.requests.load(Ordering::Relaxed), 0);
         let malformed = verify_with_resolver(
@@ -1067,8 +1087,7 @@ mod tests {
         assert_eq!(valid["signature"], "valid");
         assert_eq!(valid["integrity"], "valid");
         assert_eq!(valid["claim_integrity"], "valid");
-        assert_eq!(valid["trust"], "unknown");
-        assert_eq!(valid["validation_state"], "Valid");
+        assert_ne!(valid["trust"], "trusted");
         let mut tampered = signed.to_vec();
         let position = tampered.len() - 10;
         tampered[position] ^= 1;

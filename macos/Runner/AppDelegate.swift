@@ -27,7 +27,8 @@ class AppDelegate: FlutterAppDelegate {
 final class FinderOpenReceiver {
   private let extensions: Set<String> = [
     "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif",
-    "tif", "tiff", "psd", "eps", "dng", "nef"
+    "tif", "tiff", "psd", "eps", "dng", "nef", "avif",
+    "arw", "cr2", "cr3", "raf", "rw2", "orf"
   ]
   private var nextID = 0
   private var pending: [[String: Any]] = []

@@ -102,7 +102,13 @@ void main() {
       expect(valid['status'], 'present');
       expect(valid['signature'], 'valid');
       expect(valid['integrity'], 'valid');
-      expect(valid['trust'], 'unknown');
+      expect(valid['trust'], anyOf('untrusted', 'unknown'));
+      if (valid['trust'] == 'unknown' && valid.containsKey('trust_reason')) {
+        expect(
+          valid['trust_reason'],
+          anyOf('stale', 'not_yet_valid', 'clock_unavailable'),
+        );
+      }
       expect(valid['validation_state'], 'Valid');
       final tampered = await File('native/c2pa/tests/fixtures/tampered.jpg')
           .readAsBytes();

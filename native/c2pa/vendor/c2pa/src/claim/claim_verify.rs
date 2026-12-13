@@ -196,10 +196,9 @@ impl Claim {
         let sig = claim.signature_val();
         let additional_bytes: Vec<u8> = Vec::new();
 
-        let mut adjusted_settings = context.settings().clone();
-        if claim.version() == 1 {
-            adjusted_settings.verify.verify_timestamp_trust = false;
-        }
+        // Keep the caller's TSA policy for legacy claims too: an untrusted
+        // timestamp must not establish the signing time for certificate checks.
+        let adjusted_settings = context.settings().clone();
 
         // use the signature uri as the current uri while validating the signature info
         validation_log.push_current_uri(to_signature_uri(claim.label()));

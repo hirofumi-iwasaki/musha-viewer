@@ -1,31 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
-const supportedImageExtensions = <String>{
-  'jpg',
-  'jpeg',
-  'png',
-  'gif',
-  'webp',
-  'bmp',
-  'heic',
-  'heif',
-  'tif',
-  'tiff',
-  'psd',
-  'eps',
-  'dng',
-  'nef',
-};
+import 'image_format.dart';
+
+export 'image_format.dart' show isSupportedImagePath, supportedImageExtensions;
 
 String _basename(String path) => path.split(RegExp(r'[/\\]')).last;
-
-bool isSupportedImagePath(String path) {
-  final name = _basename(path);
-  final dot = name.lastIndexOf('.');
-  return dot >= 0 &&
-      supportedImageExtensions.contains(name.substring(dot + 1).toLowerCase());
-}
 
 /// Compares digit runs by numeric value without parsing potentially huge numbers.
 int naturalFilenameCompare(String a, String b) {

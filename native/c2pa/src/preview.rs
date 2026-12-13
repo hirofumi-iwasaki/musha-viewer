@@ -6,8 +6,7 @@
 use std::io::Cursor;
 
 use image::{
-    imageops::FilterType, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits,
-    RgbaImage,
+    imageops::FilterType, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, RgbaImage,
 };
 
 pub const MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
@@ -19,6 +18,7 @@ pub const MAX_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
 pub enum Kind {
     Tiff,
     Psd,
+    Avif,
 }
 
 impl Kind {
@@ -26,6 +26,7 @@ impl Kind {
         match code {
             1 => Some(Kind::Tiff),
             2 => Some(Kind::Psd),
+            3 => Some(Kind::Avif),
             _ => None,
         }
     }
@@ -38,6 +39,7 @@ pub fn decode_preview(data: &[u8], kind: Kind, max_pixels: u64) -> Result<Vec<u8
     let image = match kind {
         Kind::Tiff => decode_tiff(data)?,
         Kind::Psd => decode_psd(data)?,
+        Kind::Avif => decode_avif(data)?,
     };
     let image = scale(image, max_pixels.max(1));
     let mut png = Vec::new();
@@ -57,9 +59,150 @@ fn scale(image: RgbaImage, max_pixels: u64) -> RgbaImage {
         return image;
     }
     let factor = (max_pixels as f64 / pixels as f64).sqrt();
-    let nw = ((w as f64 * factor).floor() as u32).max(1);
-    let nh = ((h as f64 * factor).floor() as u32).max(1);
+    let nw = ((w as f64 * factor).floor() as u32)
+        .max(1)
+        .min(max_pixels.min(u32::MAX as u64) as u32);
+    let nh = ((h as f64 * factor).floor() as u32)
+        .max(1)
+        .min((max_pixels / nw as u64).min(u32::MAX as u64) as u32);
     image::imageops::resize(&image, nw, nh, FilterType::Triangle)
+}
+
+// libavif retains decoded planes until the decoder is destroyed.
+fn decode_avif(data: &[u8]) -> Result<RgbaImage, String> {
+    use libavif_sys as avif;
+    struct Decoder(*mut avif::avifDecoder);
+    impl Drop for Decoder {
+        fn drop(&mut self) {
+            unsafe { avif::avifDecoderDestroy(self.0) }
+        }
+    }
+    fn check(result: avif::avifResult) -> Result<(), String> {
+        if result == avif::AVIF_RESULT_OK {
+            Ok(())
+        } else {
+            let message = unsafe { std::ffi::CStr::from_ptr(avif::avifResultToString(result)) };
+            Err(format!(
+                "AVIF could not be decoded: {}",
+                message.to_string_lossy()
+            ))
+        }
+    }
+    unsafe {
+        let ptr = avif::avifDecoderCreate();
+        if ptr.is_null() {
+            return Err("AVIF decoder allocation failed".into());
+        }
+        let decoder = Decoder(ptr);
+        (*decoder.0).maxThreads = 1;
+        // AV1 may retain multiple planes in addition to the RGBA output.
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        const MAX_AVIF_PIXELS: u32 = 24_000_000;
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        const MAX_AVIF_PIXELS: u32 = 40_000_000;
+        (*decoder.0).imageSizeLimit = MAX_AVIF_PIXELS;
+        (*decoder.0).imageDimensionLimit = 12_288;
+        (*decoder.0).imageCountLimit = 1;
+        check(avif::avifDecoderSetSource(
+            decoder.0,
+            avif::AVIF_DECODER_SOURCE_PRIMARY_ITEM,
+        ))?;
+        check(avif::avifDecoderSetIOMemory(
+            decoder.0,
+            data.as_ptr(),
+            data.len(),
+        ))?;
+        check(avif::avifDecoderParse(decoder.0))?;
+        if (*decoder.0).imageSequenceTrackPresent != 0 {
+            return Err("AVIF sequences are unsupported".into());
+        }
+        let img = (*decoder.0).image;
+        if img.is_null()
+            || (*img).width == 0
+            || (*img).height == 0
+            || u64::from((*img).width) * u64::from((*img).height) > u64::from(MAX_AVIF_PIXELS)
+        {
+            return Err("AVIF dimensions exceed the limit".into());
+        }
+        if (*img).depth != 8 && (*img).depth != 10 {
+            return Err("unsupported AVIF bit depth".into());
+        }
+        if u32::from((*img).transferCharacteristics) == avif::AVIF_TRANSFER_CHARACTERISTICS_PQ
+            || u32::from((*img).transferCharacteristics) == avif::AVIF_TRANSFER_CHARACTERISTICS_HLG
+        {
+            return Err("HDR AVIF is unsupported".into());
+        }
+        let flags = (*img).transformFlags;
+        if flags & avif::AVIF_TRANSFORM_CLAP != 0 {
+            return Err("AVIF clean aperture is unsupported".into());
+        }
+        check(avif::avifDecoderNextImage(decoder.0))?;
+        // The coded image can specify values that differ from its container.
+        if (*img).depth != 8 && (*img).depth != 10 {
+            return Err("unsupported AVIF bit depth".into());
+        }
+        if matches!(
+            u32::from((*img).transferCharacteristics),
+            avif::AVIF_TRANSFER_CHARACTERISTICS_PQ | avif::AVIF_TRANSFER_CHARACTERISTICS_HLG
+        ) {
+            return Err("HDR AVIF is unsupported".into());
+        }
+        let mut rgb = avif::avifRGBImage::default();
+        avif::avifRGBImageSetDefaults(&mut rgb, img);
+        rgb.depth = 8;
+        rgb.format = avif::AVIF_RGB_FORMAT_RGBA;
+        rgb.maxThreads = 1;
+        let mut result = RgbaImage::new((*img).width, (*img).height);
+        rgb.pixels = result.as_mut_ptr();
+        rgb.rowBytes = (*img)
+            .width
+            .checked_mul(4)
+            .ok_or("AVIF dimensions exceed the limit")?;
+        check(avif::avifImageYUVToRGB(img, &mut rgb))?;
+        let angle = (*img).irot.angle;
+        let axis = (*img).imir.axis;
+        let mut exif_orientation = 1;
+        if flags & (avif::AVIF_TRANSFORM_IROT | avif::AVIF_TRANSFORM_IMIR) == 0
+            && !(*img).exif.data.is_null()
+        {
+            let mut offset = 0usize;
+            if avif::avifGetExifOrientationOffset((*img).exif.data, (*img).exif.size, &mut offset)
+                == avif::AVIF_RESULT_OK
+                && offset < (*img).exif.size
+            {
+                exif_orientation = *(*img).exif.data.add(offset);
+            }
+        }
+        drop(decoder);
+        if flags & avif::AVIF_TRANSFORM_IROT != 0 {
+            result = match angle {
+                0 => result,
+                1 => image::imageops::rotate270(&result),
+                2 => image::imageops::rotate180(&result),
+                3 => image::imageops::rotate90(&result),
+                _ => return Err("invalid AVIF rotation".into()),
+            };
+        }
+        if flags & avif::AVIF_TRANSFORM_IMIR != 0 {
+            result = match axis {
+                0 => image::imageops::flip_vertical(&result),
+                1 => image::imageops::flip_horizontal(&result),
+                _ => return Err("invalid AVIF mirror".into()),
+            };
+        }
+        // Container transforms take precedence over the Exif orientation.
+        result = match exif_orientation {
+            2 => image::imageops::flip_horizontal(&result),
+            3 => image::imageops::rotate180(&result),
+            4 => image::imageops::flip_vertical(&result),
+            5 => image::imageops::flip_horizontal(&image::imageops::rotate90(&result)),
+            6 => image::imageops::rotate90(&result),
+            7 => image::imageops::flip_horizontal(&image::imageops::rotate270(&result)),
+            8 => image::imageops::rotate270(&result),
+            _ => result,
+        };
+        Ok(result)
+    }
 }
 
 fn decode_tiff(data: &[u8]) -> Result<RgbaImage, String> {
@@ -75,8 +218,8 @@ fn decode_tiff(data: &[u8]) -> Result<RgbaImage, String> {
         return Err("TIFF dimensions exceed the limit".into());
     }
     let orientation = decoder.orientation().ok();
-    let mut image =
-        DynamicImage::from_decoder(decoder).map_err(|e| format!("TIFF could not be decoded: {e}"))?;
+    let mut image = DynamicImage::from_decoder(decoder)
+        .map_err(|e| format!("TIFF could not be decoded: {e}"))?;
     if let Some(orientation) = orientation {
         image.apply_orientation(orientation);
     }
@@ -112,7 +255,11 @@ impl<'a> Bytes<'a> {
         Ok(u64::from_be_bytes(b.try_into().unwrap()))
     }
     fn skip_section(&mut self, long: bool) -> Result<(), String> {
-        let len = if long { self.u64()? } else { self.u32()? as u64 };
+        let len = if long {
+            self.u64()?
+        } else {
+            self.u32()? as u64
+        };
         self.take(usize::try_from(len).map_err(|_| "PSD section is too large")?)?;
         Ok(())
     }
@@ -170,7 +317,8 @@ fn decode_psd(data: &[u8]) -> Result<RgbaImage, String> {
         0 => None,
         1 => {
             let entry_bytes = if psb { 4 } else { 2 };
-            let table_bytes = height.checked_mul(channels)
+            let table_bytes = height
+                .checked_mul(channels)
                 .and_then(|rows| rows.checked_mul(entry_bytes))
                 .ok_or("PSD is too large")?;
             Some(r.take(table_bytes)?)
@@ -249,7 +397,14 @@ fn unpack_bits(input: &[u8], expected: usize, out: &mut Vec<u8>) -> Result<(), S
 mod tests {
     use super::*;
 
-    fn psd(width: u32, height: u32, mode: u16, channels: u16, rle: bool, planes: &[Vec<u8>]) -> Vec<u8> {
+    fn psd(
+        width: u32,
+        height: u32,
+        mode: u16,
+        channels: u16,
+        rle: bool,
+        planes: &[Vec<u8>],
+    ) -> Vec<u8> {
         let mut v = b"8BPS".to_vec();
         v.extend(1u16.to_be_bytes());
         v.extend([0; 6]);
@@ -291,8 +446,75 @@ mod tests {
     }
 
     #[test]
+    fn avif_alpha_and_rotation() {
+        // Generate a real AVIF in memory so the alpha plane and
+        // container transformation are exercised together.
+        use libavif_sys as avif;
+        unsafe {
+            let source = avif::avifImageCreate(4, 2, 8, avif::AVIF_PIXEL_FORMAT_YUV444);
+            assert!(!source.is_null());
+            let mut rgb = avif::avifRGBImage::default();
+            avif::avifRGBImageSetDefaults(&mut rgb, source);
+            rgb.depth = 8;
+            rgb.format = avif::AVIF_RGB_FORMAT_RGBA;
+            let mut pixels = vec![255u8; 4 * 2 * 4];
+            for (i, p) in pixels.chunks_exact_mut(4).enumerate() {
+                p.copy_from_slice(if i < 4 {
+                    &[255, 0, 0, 80]
+                } else {
+                    &[0, 0, 255, 80]
+                });
+            }
+            rgb.pixels = pixels.as_mut_ptr();
+            rgb.rowBytes = 16;
+            assert_eq!(avif::avifImageRGBToYUV(source, &rgb), avif::AVIF_RESULT_OK);
+            (*source).transformFlags = avif::AVIF_TRANSFORM_IROT | avif::AVIF_TRANSFORM_IMIR;
+            (*source).irot.angle = 1;
+            (*source).imir.axis = 1;
+            let encoder = avif::avifEncoderCreate();
+            assert!(!encoder.is_null());
+            let mut data = avif::avifRWData::default();
+            assert_eq!(
+                avif::avifEncoderWrite(encoder, source, &mut data),
+                avif::AVIF_RESULT_OK
+            );
+            let bytes = std::slice::from_raw_parts(data.data, data.size);
+            let img = decode_png(&decode_preview(bytes, Kind::Avif, 100).unwrap());
+            assert_eq!(img.dimensions(), (2, 4));
+            assert!((i32::from(img.get_pixel(0, 0).0[3]) - 80).abs() <= 3);
+            let left = img.get_pixel(0, 0).0;
+            let right = img.get_pixel(1, 0).0;
+            assert!(left[2] > left[0] && right[0] > right[2]);
+            avif::avifRWDataFree(&mut data);
+            avif::avifEncoderDestroy(encoder);
+            avif::avifImageDestroy(source);
+        }
+    }
+
+    #[test]
+    fn avif_decodes_and_obeys_limits() {
+        let bytes = include_bytes!("../tests/fixtures/avif/colors.avif");
+        let img = decode_png(&decode_preview(bytes, Kind::Avif, 100).unwrap());
+        assert_eq!(img.dimensions(), (4, 2));
+        let ten_bit = include_bytes!("../tests/fixtures/avif/colors-10bit.avif");
+        assert_eq!(
+            decode_png(&decode_preview(ten_bit, Kind::Avif, 100).unwrap()).dimensions(),
+            (4, 2)
+        );
+        assert_eq!(img.get_pixel(0, 0).0[3], 255);
+        let scaled = decode_png(&decode_preview(bytes, Kind::Avif, 2).unwrap());
+        assert!(u64::from(scaled.width()) * u64::from(scaled.height()) <= 2);
+        assert!(decode_preview(&bytes[..bytes.len() / 2], Kind::Avif, 100).is_err());
+        assert_eq!(Kind::from_code(3), Some(Kind::Avif));
+    }
+
+    #[test]
     fn psd_rgb_raw_and_rle() {
-        let planes = vec![vec![255, 0, 10, 20], vec![0, 255, 30, 40], vec![0, 0, 50, 60]];
+        let planes = vec![
+            vec![255, 0, 10, 20],
+            vec![0, 255, 30, 40],
+            vec![0, 0, 50, 60],
+        ];
         for rle in [false, true] {
             let png = decode_preview(&psd(2, 2, 3, 3, rle, &planes), Kind::Psd, 1000).unwrap();
             let img = decode_png(&png);
@@ -307,7 +529,14 @@ mod tests {
         let gray = psd(1, 1, 1, 2, false, &[vec![77], vec![128]]);
         let img = decode_png(&decode_preview(&gray, Kind::Psd, 10).unwrap());
         assert_eq!(img.get_pixel(0, 0).0, [77, 77, 77, 128]);
-        let cmyk = psd(1, 1, 4, 4, false, &[vec![255], vec![0], vec![255], vec![255]]);
+        let cmyk = psd(
+            1,
+            1,
+            4,
+            4,
+            false,
+            &[vec![255], vec![0], vec![255], vec![255]],
+        );
         let img = decode_png(&decode_preview(&cmyk, Kind::Psd, 10).unwrap());
         assert_eq!(img.get_pixel(0, 0).0, [255, 0, 255, 255]);
     }
@@ -316,8 +545,10 @@ mod tests {
     fn psd_16_bit_rows_and_extra_channels() {
         // Two 16-bit pixels per channel; low bytes must not affect output.
         let planes = vec![
-            vec![10, 99, 20, 88], vec![30, 77, 40, 66],
-            vec![50, 55, 60, 44], vec![70, 33, 80, 22],
+            vec![10, 99, 20, 88],
+            vec![30, 77, 40, 66],
+            vec![50, 55, 60, 44],
+            vec![70, 33, 80, 22],
             vec![90, 11, 100, 0],
         ];
         for rle in [false, true] {

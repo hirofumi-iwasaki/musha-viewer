@@ -36,6 +36,28 @@ use crate::{
     },
 };
 
+// Leica's legacy root is confined to OCSP issuer discovery and responder
+// authorization. It must never enter the manifest or TSA trust policy.
+fn musha_ocsp_policy(ctp: &CertificateTrustPolicy, certs: &[Vec<u8>]) -> CertificateTrustPolicy {
+    use super::certificate_trust_policy::TrustAnchorType;
+    let mut leica = CertificateTrustPolicy::new();
+    let _ = leica.add_trust_anchors(
+        include_bytes!("../../../../../trust/leica-c2pa-root.pem"),
+        "https://certs.leica.systems/cgi-bin/Leica_C2PA_Root_CA.crt",
+        TrustAnchorType::Manifest,
+        None,
+    );
+    let completed = ocsp_signing_chain(certs, &leica);
+    let is_leica = completed.last().is_some_and(|tail| {
+        leica.signing_trust_anchors().iter().any(|anchor| anchor.trust_anchor_ders.contains(tail))
+    });
+    if is_leica { leica } else {
+        let mut official = ctp.clone();
+        official.retain_trust_anchors(TrustAnchorType::Manifest);
+        official
+    }
+}
+
 const OCSP_OID_STR: &str = "1.3.6.1.5.5.7.3.9";
 
 /// Given a COSE signature, extract the OCSP data and validate the status of
@@ -491,6 +513,8 @@ fn check_stapled_ocsp_response(
     // The OCSP response must pertain to the certificate that signed this
     // manifest, so bind it to that signer's certificate chain.
     let signing_cert_chain = cert_chain_from_sign1(sign1)?;
+    let ocsp_policy = musha_ocsp_policy(ctp, &signing_cert_chain);
+    let ctp = &ocsp_policy;
     // Ensure the issuing CA is present (§14.5 lets the x5chain omit it).
     let signing_cert_chain = ocsp_signing_chain(&signing_cert_chain, ctp);
 
@@ -729,10 +753,6 @@ pub(crate) fn fetch_and_check_ocsp_response(
     validation_log: &mut StatusTracker,
     context: &crate::context::Context,
 ) -> Result<OcspResponse, CoseError> {
-    let certs = cert_chain_from_sign1(sign1)?;
-    // Ensure the issuing CA is present (§14.5 lets the x5chain omit it).
-    let certs = ocsp_signing_chain(&certs, ctp);
-
     // Only a timestamp validated with TSA trust can move revocation checking
     // into the past. Do not rely on a caller-supplied, possibly untrusted time.
     let _ = tst_info;
@@ -749,6 +769,11 @@ pub(crate) fn fetch_and_check_ocsp_response(
     } else {
         None
     };
+
+    let certs = cert_chain_from_sign1(sign1)?;
+    let ocsp_policy = musha_ocsp_policy(ctp, &certs);
+    let ctp = &ocsp_policy;
+    let certs = ocsp_signing_chain(&certs, ctp);
 
     // C2PA 2.4 section 15.9: a revoked issuing CA makes the credential untrusted.
     // Query each in-chain CA against its issuer. Do not treat a missing AIA,
