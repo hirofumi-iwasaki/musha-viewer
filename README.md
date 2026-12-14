@@ -2,11 +2,11 @@
 
 ## English
 
-Musha Viewer is a read-only Flutter image viewer for desktop and mobile. Version 0.3.2 adds AVIF and additional RAW previews and uses a pinned C2PA official trust list. Finder integration still needs testing on a Mac. Video and file history remain outside this version.
+Musha Viewer is a read-only Flutter image viewer for desktop and mobile. Version 0.4.0 is in development. It improves browsing on phones and tablets and adds trial store packages. The latest published version is [0.3.2](https://github.com/hirofumi-iwasaki/musha-viewer/releases/tag/v0.3.2). Video and file history remain outside this version.
 
 - Open an image with the file picker or drop one on the desktop window. If the folder is accessible, choose a thumbnail or use the arrow keys or horizontal swipes to browse in natural filename order. Some files show a name until opened. RAW formats use embedded JPEG previews.
 - The inspector shows available shooting information, file information, decoded dimensions, EXIF tags and C2PA results. Move the divider to resize it. Use Fit or 100% to adjust the preview.
-- Use **View** to toggle the filmstrip, switch themes or enter full screen. Tap or click the photo to reveal the exit button above it. Swipe down while fitted or press Esc to exit. The inspector, filmstrip and theme preferences are saved locally, along with the normal desktop window bounds and maximized state.
+- On desktop, use **View** to toggle the filmstrip, switch themes or enter full screen. Tap or click the photo to reveal the exit button above it. Swipe down while fitted or press Esc to exit. The inspector, filmstrip and theme preferences are saved locally, along with the normal desktop window bounds and maximized state.
 
 Starting with version 1.0, versions distributed through app stores may be paid. The source code will remain publicly available.
 
@@ -37,9 +37,11 @@ RAW previews are not full RAW development. BigTIFF and non-JPEG embedded preview
 
 ### Release targets and builds
 
-The 0.3.2 build targets macOS 27 on Apple Silicon (ad hoc signed), Windows 11 x64 (unsigned ZIP), and Ubuntu 26.04 x64 and ARM64 (`.deb` and `.tar.gz`). Android 10 or later on ARM64 may be released only when a release signing key is available; debug-signed builds are not release artifacts. iOS and iPadOS 27 are build targets only. Platform builds and release checks do not imply physical-device testing. See the [0.3.1 release guide](docs/RELEASE_0_3_1.md) for packaging, signing, installation, and validation.
+The 0.4.0 development build targets macOS 27 on Apple Silicon (ad hoc signed), Windows 11 x64 (unsigned ZIP), and Ubuntu 26.04 x64 and ARM64 (`.deb` and `.tar.gz`). Android 10 or later on ARM64 may be released only when a release signing key is available; debug-signed builds are not release artifacts. iOS and iPadOS 27 are build targets only. Platform builds and release checks do not imply physical-device testing. See the [0.3.1 release guide](docs/RELEASE_0_3_1.md) for packaging, signing, installation, and validation.
 
-On desktop, select an image or drop one into the window; on mobile, use the system file picker. Folder access allows previous and next navigation in natural filename order and depends on platform permissions. On macOS the sandbox requests folder access when needed and stores a read-only security-scoped bookmark. Mobile folder access uses the system picker and its grants. Availability can depend on the file provider.
+In 0.4.0, a photo opens even if the folder cannot be listed. Where supported, choose **Allow folder access** to enable browsing. Canceling keeps the photo open. The folder picker only opens on request. Apple platforms can remember a read-only bookmark and Android can retain a system folder grant. Availability depends on the file provider.
+
+On mobile, use the bottom controls for previous, next, information and full screen. Drag the information sheet or use the side panel on larger screens. On short screens, folder access moves to **More**. Open **Privacy and attribution** from **View** or **More** for the build version, distribution channel, [network behavior](docs/PRIVACY.md) and offline licenses.
 
 Use Flutter 3.47.4 / Dart 3.13.3 and Rust. Prepare the native engine as described in the [C2PA build instructions](docs/C2PA_BUILD.md); target-specific SDKs and toolchains are required. For isolated Linux development in the managed workspace, see [viewer development runtime](docs/CLOUD_ENVIRONMENT.md).
 
@@ -53,11 +55,11 @@ flutter test
 
 ## 日本語
 
-Musha Viewer はデスクトップとモバイル向けの閲覧専用 Flutter 画像ビューアーです。0.3.2 では AVIF と追加の RAW プレビュー、固定版の C2PA 公式信頼リストを追加しました。Finder 連携は Mac 実機での確認が必要です。動画とファイル履歴は今回の対象外です。
+Musha Viewer はデスクトップとモバイル向けの閲覧専用 Flutter 画像ビューアーです。開発中の 0.4.0 ではスマートフォンとタブレットの操作を改善し、ストア向けの試験パッケージを追加しています。最新の公開版は [0.3.2](https://github.com/hirofumi-iwasaki/musha-viewer/releases/tag/v0.3.2) です。動画とファイル履歴は今回の対象外です。
 
 - ファイル選択またはデスクトップのウィンドウへのドロップで画像を開きます。フォルダーにアクセスできる場合は、サムネイル、左右キー、左右フリックでファイル名の自然順に画像を選べます。開くまで名前だけを表示するファイルもあります。RAW は埋め込み JPEG を表示します。
 - インスペクターで取得できた撮影情報、ファイル情報、デコード後の寸法、EXIF、C2PA 検証結果を確認できます。仕切りを動かすと幅を調整できます。画像は画面に合わせる表示と 100% 表示に切り替えられます。
-- **表示**メニューでサムネイル一覧、テーマ、全画面表示を切り替えます。全画面で写真をタップまたはクリックすると、その上に終了ボタン用の領域が現れます。画面に合わせた状態で下にフリックするか、Esc キーで戻れます。インスペクター、一覧、テーマの設定と、デスクトップの通常時のウィンドウ位置・大きさ、最大化状態はローカルに保存します。
+- デスクトップでは**表示**メニューでサムネイル一覧、テーマ、全画面表示を切り替えます。全画面で写真をタップまたはクリックすると、その上に終了ボタン用の領域が現れます。画面に合わせた状態で下にフリックするか、Esc キーで戻れます。インスペクター、一覧、テーマの設定と、デスクトップの通常時のウィンドウ位置・大きさ、最大化状態はローカルに保存します。
 
 1.0以降は各ストア配布版については有料にする可能性があります。ソースコードは引き続き公開します。
 
@@ -88,9 +90,11 @@ RAWプレビューはフルRAW現像ではありません。BigTIFFとJPEG以外
 
 ### リリース対象とビルド
 
-0.3.2のビルド対象は、Apple SiliconのmacOS 27（アドホック署名）、Windows 11 x64（署名なしZIP）、Ubuntu 26.04 x64・ARM64（`.deb`と`.tar.gz`）です。Android 10以降のARM64版はリリース署名鍵が利用できる場合のみ配布し、デバッグ署名ビルドはリリース成果物にしません。iOS・iPadOS 27はビルド対象のみです。プラットフォームのビルドやリリース確認は実機試験を意味しません。パッケージ化、署名、インストール、検証は[0.3.1リリースガイド](docs/RELEASE_0_3_1.md)を参照してください。
+0.4.0の開発版のビルド対象は、Apple SiliconのmacOS 27（アドホック署名）、Windows 11 x64（署名なしZIP）、Ubuntu 26.04 x64・ARM64（`.deb`と`.tar.gz`）です。Android 10以降のARM64版はリリース署名鍵が利用できる場合のみ配布し、デバッグ署名ビルドはリリース成果物にしません。iOS・iPadOS 27はビルド対象のみです。プラットフォームのビルドやリリース確認は実機試験を意味しません。パッケージ化、署名、インストール、検証は[0.3.1リリースガイド](docs/RELEASE_0_3_1.md)を参照してください。
 
-デスクトップでは画像を選択するかウィンドウにドロップし、モバイルではシステムのファイル選択を使います。フォルダーへのアクセスがあれば自然順で前後の画像に移動できますが、プラットフォームの権限に依存します。macOSのSandboxは必要に応じてフォルダーへのアクセスを求め、読み取り専用のsecurity-scoped bookmarkを保存します。モバイルではシステムのフォルダー選択とその権限を使い、ファイルプロバイダーによって利用可能な操作が異なる場合があります。
+0.4.0 ではフォルダーを一覧できない場合も写真を開けます。対応環境では「フォルダーを許可」を押したときだけ選択画面が開き、許可すると前後に移動できます。キャンセルしても写真はそのままです。Apple では読み取り用ブックマーク、Android ではシステムのフォルダー許可を保持できます。利用できる操作はファイルプロバイダーによって異なります。
+
+モバイルでは画面下から前後の写真、情報、全画面表示を操作できます。情報はドラッグで伸縮するシート、広い画面では右側のパネルに表示します。高さが足りない場合は「その他」からフォルダーを許可できます。「表示」または「その他」の「プライバシーと帰属表示」で、版、配布経路、[通信内容](docs/PRIVACY.md)、ライセンスをオフラインで確認できます。
 
 Flutter 3.47.4 / Dart 3.13.3とRustを使用します。[C2PAビルド手順](docs/C2PA_BUILD.md)に従ってネイティブエンジンを準備してください。対象ごとにSDKとツールチェーンが必要です。管理ワークスペースでの分離したLinux開発環境は[ビューアー開発環境](docs/CLOUD_ENVIRONMENT.md)を参照してください。共通の確認コマンドは英語版のとおりです。
 
@@ -103,6 +107,8 @@ The Japanese design documents describe the broader planned product. 設計文書
 - [Metadata and C2PA / メタデータとC2PA](docs/METADATA_AND_C2PA.md)
 - [Settings and platforms / 設定とプラットフォーム](docs/SETTINGS_AND_PLATFORMS.md)
 - [Roadmap / ロードマップ](docs/ROADMAP.md)
+- [v0.4.0 design / v0.4.0 設計](docs/DESIGN_0_4_0.md)
+- [v0.4.0 development checks / v0.4.0 開発版の検証](docs/IMPLEMENTATION_0_4_0.md)
 - [v0.3.2 design / v0.3.2 設計](docs/DESIGN_0_3_2.md)
 - [v0.3.2 validation results / v0.3.2 検証記録](docs/IMPLEMENTATION_0_3_2.md)
 - [v0.3.1 design / v0.3.1 設計](docs/DESIGN_0_3_1.md)

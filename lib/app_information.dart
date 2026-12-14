@@ -135,6 +135,14 @@ class _AppInformation extends StatelessWidget {
   }
 }
 
+Widget _loadError(BuildContext context) => Center(
+  child: Text(
+    Localizations.localeOf(context).languageCode == 'ja'
+        ? '読み込めません'
+        : 'Unable to load',
+  ),
+);
+
 void _openAsset(BuildContext context, String path, String title) {
   Navigator.of(context).push<void>(
     MaterialPageRoute<void>(
@@ -147,7 +155,7 @@ void _openAsset(BuildContext context, String path, String title) {
           ),
           builder: (context, snapshot) {
             if (snapshot.hasError) {
-              return const Center(child: Text('Unable to load / 読み込めません'));
+              return _loadError(context);
             }
             if (!snapshot.hasData) {
               return const Center(child: CircularProgressIndicator());
@@ -175,7 +183,7 @@ class _AssetList extends StatelessWidget {
       future: _assetManifest,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return const Center(child: Text('Unable to load / 読み込めません'));
+          return _loadError(context);
         }
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
@@ -234,7 +242,7 @@ class _RustLicensesState extends State<_RustLicenses> {
       future: _future,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return const Center(child: Text('Unable to load / 読み込めません'));
+          return _loadError(context);
         }
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());

@@ -15,4 +15,6 @@ Test the launcher and icon, both languages, Wayland and X11, offline operation a
 
 ## Validation so far
 
-The dedicated development container passed the staged input checks. Snapcraft, snapd and squashfs tools are absent there. Building, inspecting and running the confined package on both architectures remain pending.
+The amd64 development container used the standalone snap command and squashfs tools. We assembled a local trial using the recipe's package list, Ubuntu 24.04 libraries and explicit runtime paths. We checked the metadata with `snap pack --check-skeleton`, built the archive with `snap pack`, compared the unpacked files and launched the extracted app under Xvfb. This run used the Debian host runtime for the window test. A separate loader check resolved the app and plugin dependencies from the extracted core24 and staged libraries.
+
+Snapcraft recipe execution, installation with snapd and strict confinement, portal behavior and ARM64 package testing remain pending. See the [development record](../docs/IMPLEMENTATION_0_4_0.md).

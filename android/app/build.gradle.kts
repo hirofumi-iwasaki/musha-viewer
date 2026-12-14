@@ -22,7 +22,12 @@ android {
     defaultConfig {
         applicationId = if (playTrial) "org.musha.musha_viewer.play" else "org.musha.musha_viewer"
         if (playTrial) {
-            ndk { abiFilters += "arm64-v8a" }
+            // Flutter pre-populates this set with every supported ABI.
+            // AAB delivery must exclude partial ABI sets from plugins or a prior APK.
+            ndk {
+                abiFilters.clear()
+                abiFilters.add("arm64-v8a")
+            }
         }
         // Android 10 and later: scoped storage only, so the Storage Access
         // Framework is the single file access model.

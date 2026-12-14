@@ -8,7 +8,7 @@ case "$(uname -m)" in
   *) echo 'Unsupported architecture' >&2; exit 1 ;;
 esac
 bundle=dist/linux/musha-viewer
-for f in musha_viewer lib/libapp.so lib/libmusha_c2pa.so Licenses/LICENSE Licenses/THIRD_PARTY_NOTICES.md Licenses/THIRD_PARTY_LICENSES/INDEX.md org.musha.musha_viewer.png; do
+for f in musha_viewer lib/libapp.so lib/libmusha_c2pa.so data/flutter_assets/assets/rust-licenses.json.gz Licenses/LICENSE Licenses/THIRD_PARTY_NOTICES.md Licenses/THIRD_PARTY_LICENSES/INDEX.md org.musha.musha_viewer.png; do
   test -f "$bundle/$f" || { echo "Missing $bundle/$f; run scripts/package-linux.sh after the release build" >&2; exit 1; }
 done
 test -x "$bundle/musha_viewer"
@@ -33,7 +33,10 @@ unsquashfs -no-progress -d "$tmp/snap" "$archive" >/dev/null
 for f in meta/snap.yaml musha_viewer lib/libapp.so lib/libmusha_c2pa.so Licenses/LICENSE Licenses/THIRD_PARTY_LICENSES/INDEX.md meta/gui/icon.png usr/share/applications/musha-viewer-trial.desktop; do
   test -f "$tmp/snap/$f" || { echo "Missing in snap: $f" >&2; exit 1; }
 done
-cmp "$bundle/musha_viewer" "$tmp/snap/musha_viewer"
-cmp "$bundle/lib/libmusha_c2pa.so" "$tmp/snap/lib/libmusha_c2pa.so"
+for f in musha_viewer lib/libapp.so lib/libmusha_c2pa.so data/flutter_assets/assets/rust-licenses.json.gz; do
+  cmp "$bundle/$f" "$tmp/snap/$f"
+done
+test -x "$tmp/snap/musha_viewer"
+test -s "$tmp/snap/usr/share/glib-2.0/schemas/gschemas.compiled"
 printf '%s\n' 'Snap contains the expected bundle files, desktop entry, icon, and licenses.'
 sha256sum "$archive"

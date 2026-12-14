@@ -686,18 +686,22 @@ class _ViewerScreenState extends State<ViewerScreen>
   Future<void> actualSize() async {
     final bytes = widget.controller.bytes;
     if (bytes == null || previewSize.isEmpty) return;
-    final codec = await ui.instantiateImageCodec(bytes);
+    // Only the oriented dimensions are needed. Decoding another full frame
+    // here can exhaust mobile memory on large embedded JPEG previews.
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
     try {
-      final frame = await codec.getNextFrame();
-      var width = frame.image.width.toDouble();
-      var height = frame.image.height.toDouble();
+      final descriptor = await ui.ImageDescriptor.encoded(buffer);
+      var width = descriptor.width.toDouble();
+      var height = descriptor.height.toDouble();
+      descriptor.dispose();
       if (const [5, 6, 7, 8].contains(widget.controller.previewOrientation)) {
         final originalWidth = width;
         width = height;
         height = originalWidth;
       }
-      frame.image.dispose();
-      if (!mounted || widget.controller.bytes != bytes) return;
+      if (!mounted || widget.controller.bytes != bytes || previewSize.isEmpty) {
+        return;
+      }
       actualPixels = Size(width, height);
       final scale = _actualScale(previewSize, actualPixels!);
       transformation.value = Matrix4.diagonal3Values(scale, scale, 1)
@@ -705,7 +709,7 @@ class _ViewerScreenState extends State<ViewerScreen>
         ..setEntry(1, 3, previewSize.height * (1 - scale) / 2);
       setState(() {});
     } finally {
-      codec.dispose();
+      buffer.dispose();
     }
   }
 

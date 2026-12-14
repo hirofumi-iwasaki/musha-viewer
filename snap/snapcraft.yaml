@@ -5,7 +5,7 @@ version: '0.4.0-trial'
 summary: Trial package for the Musha Viewer image viewer
 description: |
   A local trial of the read-only Musha Viewer image and metadata viewer.
-  This package is not a store release.
+  This trial tests folder selection through the desktop portal.
 grade: devel
 confinement: strict
 
@@ -15,16 +15,29 @@ apps:
     desktop: usr/share/applications/musha-viewer-trial.desktop
     environment:
       GTK_USE_PORTAL: '1'
+      LD_LIBRARY_PATH: $SNAP/lib:$SNAP/usr/lib/${CRAFT_ARCH_TRIPLET_BUILD_FOR}:$LD_LIBRARY_PATH
+      LIBGL_DRIVERS_PATH: $SNAP/usr/lib/${CRAFT_ARCH_TRIPLET_BUILD_FOR}/dri
+      __EGL_VENDOR_LIBRARY_DIRS: $SNAP/usr/share/glvnd/egl_vendor.d
+      XDG_DATA_DIRS: $SNAP/usr/share:$XDG_DATA_DIRS
+      GSETTINGS_SCHEMA_DIR: $SNAP/usr/share/glib-2.0/schemas
     plugs: [desktop, desktop-legacy, wayland, x11, opengl, network]
 
 parts:
   viewer:
     plugin: dump
     source: dist/linux/musha-viewer
+    build-packages: [libglib2.0-bin]
+    override-prime: |
+      craftctl default
+      glib-compile-schemas "$CRAFT_PRIME/usr/share/glib-2.0/schemas"
     stage-packages:
       - libgtk-3-0t64
       - libegl1
       - libgles2
+      - libgl1
+      - libglx-mesa0
+      - libgl1-mesa-dri
+      - gsettings-desktop-schemas
       - libgdk-pixbuf-2.0-0
       - fonts-noto-cjk
   desktop-entry:

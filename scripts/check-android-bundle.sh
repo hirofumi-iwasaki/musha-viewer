@@ -64,7 +64,8 @@ expected_code="$(sed -n 's/^version: *[^+]*+\([0-9][0-9]*\) *$/\1/p' pubspec.yam
 [[ "$expected_code" =~ ^[0-9]+$ ]]
 for apk in "$work"/apks/splits/*.apk; do
   "$build_tools/zipalign" -c -P 16 4 "$apk"
-  "$build_tools/apksigner" verify "$apk"
+  # Configuration splits inherit the base module's validated minSdk.
+  "$build_tools/apksigner" verify --min-sdk-version 29 "$apk"
   badging="$("$build_tools/aapt" dump badging "$apk")"
   package_line="${badging%%$'\n'*}"
   [[ "$package_line" == *"name='org.musha.musha_viewer.play'"* && "$package_line" == *"versionCode='$expected_code'"* ]] || {

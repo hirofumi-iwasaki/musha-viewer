@@ -29,8 +29,8 @@ macOS の App Store 版も v0.4.0 に移します（以前は v0.3.0 が目標�
 | --- | --- | --- | --- |
 | Apple App Store（macOS） | Mac App Store 用の署名済みパッケージ | 配布用の証明書とプロビジョニング、プライバシーマニフェスト（`PrivacyInfo.xcprivacy`：ファイルの更新日時の取得や `UserDefaults` など理由の申告が必要な API）、審査用の説明 | なし（Sandbox は v0.2.0 から有効） |
 | Apple App Store（iOS/iPadOS） | ユニバーサルアプリ | 上記に加え、iPhone・iPad のスクリーンショット、TestFlight での事前確認。macOS と Bundle ID を同じにすればユニバーサル購入にできる | なし（v0.3.0 で実装済みのドキュメントピッカーと bookmark） |
-| Microsoft Store | MSIX（full trust） | Partner Center への登録、パッケージ ID の取得、`msix` パッケージでの作成。署名はストアが行う | なし（full trust は通常のファイルアクセス） |
-| Snap Store | snap（strict confinement） | `snapcraft.yaml`、`home`・`removable-media`・`network` プラグの申請 | **あり**。ドキュメントポータル経由のフォルダー許可（[DESIGN_WINDOWS_LINUX.md](DESIGN_WINDOWS_LINUX.md) §3.3）が必要 |
+| Microsoft Store | MSIX（full trust） | Partner Center への登録、パッケージ ID の取得、Windows SDK での MSIX 作成。署名はストアが行う | なし（full trust は通常のファイルアクセス） |
+| Snap Store | snap（strict confinement） | [試験用レシピ](../snap/snapcraft.yaml) はデスクトップと通信に必要な接続を指定。ホーム全体と外部媒体の接続は含めずに試験 | **あり**。ドキュメントポータル経由のフォルダー許可（[DESIGN_WINDOWS_LINUX.md](DESIGN_WINDOWS_LINUX.md) §3.3）が必要 |
 | Google Play | AAB | Play Console への登録、Play アプリ署名、データセーフティの申告、コンテンツのレーティング、その時点で必須の targetSdk、16 KB ページ対応の確認 | なし（v0.3.0 で SAF を実装済み） |
 
 共通の作業:

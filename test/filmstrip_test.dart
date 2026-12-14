@@ -83,6 +83,32 @@ void main() {
     },
   );
 
+  testWidgets('memory pressure drops queued work until the selection changes', (
+    tester,
+  ) async {
+    final viewer = FakeViewer();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Filmstrip(viewer: viewer, onSelect: (_, _) {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(viewer.requests, hasLength(1));
+    tester.binding.handleMemoryPressure();
+    viewer.pending.first.complete(null);
+    await tester.pumpAndSettle();
+    expect(viewer.requests, hasLength(1));
+    viewer.selectedIndex++;
+    viewer.refresh();
+    await tester.pumpAndSettle();
+    expect(viewer.requests, hasLength(2));
+    await tester.pumpWidget(const SizedBox());
+    viewer.pending.last.complete(null);
+    viewer.dispose();
+  });
+
   testWidgets('waits for main image loading before requesting thumbnails', (
     tester,
   ) async {

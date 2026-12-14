@@ -208,6 +208,44 @@ void main() {
     expect(c.index, 1);
   });
 
+  testWidgets(
+    '100% keeps the physical width of rotated previews after resizing',
+    (tester) async {
+      final c = await pumpMobile(tester);
+      c.previewOrientation = 6;
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('100%'));
+      await tester.pumpAndSettle();
+      final photo = find.byType(InteractiveViewer);
+      double scale() => tester
+          .widget<InteractiveViewer>(photo)
+          .transformationController!
+          .value
+          .entry(0, 0);
+      for (var i = 0; i < 100 && scale() == 1; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      for (final size in [
+        const Size(390, 844),
+        const Size(844, 390),
+        const Size(1024, 768),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        final viewport = tester.getSize(photo);
+        final fit = applyBoxFit(BoxFit.contain, const Size(2, 3), viewport);
+        expect(fit.destination.width * scale(), closeTo(2, .001));
+        expect(fit.destination.height * scale(), closeTo(3, .001));
+      }
+      expect(c.opens, 0);
+      expect(c.requests, 0);
+    },
+  );
+
   for (final language in ['ja', 'en']) {
     testWidgets(
       '$language large type, small phone, safe photo and scrollable info',
