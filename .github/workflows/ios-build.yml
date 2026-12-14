@@ -50,6 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           binary=build/ios/iphoneos/Runner.app/Runner
+          plutil -lint build/ios/iphoneos/Runner.app/PrivacyInfo.xcprivacy
           lipo -archs "$binary"
           for symbol in musha_c2pa_verify musha_c2pa_verify_online musha_c2pa_free musha_preview_decode musha_preview_free; do
             nm -gU "$binary" | grep -q " _$symbol\$" || { echo "missing $symbol" >&2; exit 1; }

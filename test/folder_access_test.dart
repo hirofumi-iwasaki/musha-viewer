@@ -12,6 +12,9 @@ class FolderController extends ViewerController {
   String? path;
   bool denied = false;
   int retries = 0;
+  int generation = 0;
+  @override
+  int get selectionGeneration => generation;
 
   @override
   String? get currentPath => path;
@@ -21,6 +24,7 @@ class FolderController extends ViewerController {
   Future<void> waitForDirectoryDiscovery() async {}
   @override
   Future<void> open(String value) async {
+    generation++;
     path = value;
     denied = deniedFolders.contains(value.substring(0, value.lastIndexOf('/')));
     notifyListeners();
@@ -50,44 +54,10 @@ Future<void> _pump(
 );
 
 void main() {
-  testWidgets('there is no manual folder authorization action', (
-    tester,
-  ) async {
-    final controller = FolderController();
-    await _pump(
-      tester,
-      controller,
-      filePicker: () async => null,
-      directoryPicker: (_) async => null,
-    );
-    expect(find.text('Authorize folder'), findsNothing);
-    expect(find.byIcon(Icons.folder), findsNothing);
-  });
-
-  testWidgets('asks for an unreadable folder once, starting at the parent', (
+  testWidgets('opening an unreadable folder never opens its picker', (
     tester,
   ) async {
     final controller = FolderController(deniedFolders: {'/photos'});
-    final prompts = <String?>[];
-    await _pump(
-      tester,
-      controller,
-      filePicker: () async => XFile('/photos/one.jpg'),
-      directoryPicker: (initial) async {
-        prompts.add(initial);
-        return initial;
-      },
-    );
-    await tester.tap(find.text('Open image'));
-    await tester.pumpAndSettle();
-    expect(prompts, ['/photos']);
-    expect(controller.retries, 1);
-  });
-
-  testWidgets('does not ask when the folder is already readable', (
-    tester,
-  ) async {
-    final controller = FolderController();
     final prompts = <String?>[];
     await _pump(
       tester,
@@ -102,65 +72,78 @@ void main() {
     await tester.pumpAndSettle();
     expect(prompts, isEmpty);
     expect(controller.retries, 0);
-  });
-
-  testWidgets('a granted parent folder covers the image folder', (
-    tester,
-  ) async {
-    final controller = FolderController(deniedFolders: {'/photos/2026'});
-    await _pump(
-      tester,
-      controller,
-      filePicker: () async => XFile('/photos/2026/one.jpg'),
-      directoryPicker: (_) async => '/photos',
-    );
-    await tester.tap(find.text('Open image'));
+    expect(find.text('Allow folder access'), findsOneWidget);
+    await tester.tap(find.text('Allow folder access'));
     await tester.pumpAndSettle();
+    expect(prompts, ['/photos']);
     expect(controller.retries, 1);
   });
 
-  testWidgets('cancelling or choosing an unrelated folder does not retry', (
-    tester,
-  ) async {
-    final controller = FolderController(deniedFolders: {'/photos'});
-    final answers = <String?>[null, '/other'];
+  testWidgets('readable folders do not offer permission', (tester) async {
+    final controller = FolderController();
     await _pump(
       tester,
       controller,
       filePicker: () async => XFile('/photos/one.jpg'),
-      directoryPicker: (_) async => answers.removeAt(0),
+      directoryPicker: (_) => throw StateError('unexpected picker'),
     );
     await tester.tap(find.text('Open image'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Open image'));
-    await tester.pumpAndSettle();
-    expect(answers, isEmpty);
-    expect(controller.retries, 0);
-    expect(controller.directoryNeedsPermission, isTrue);
+    expect(find.text('Allow folder access'), findsNothing);
   });
 
-  testWidgets('ignores a folder grant after another image is opened', (
-    tester,
-  ) async {
+  testWidgets(
+    'cancellation and unrelated folders leave manual retry available',
+    (tester) async {
+      final controller = FolderController(deniedFolders: {'/photos'});
+      final answers = <String?>[null, '/other', '/'];
+      await _pump(
+        tester,
+        controller,
+        filePicker: () async => XFile('/photos/one.jpg'),
+        directoryPicker: (_) async => answers.removeAt(0),
+      );
+      await tester.tap(find.text('Open image'));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.text('Allow folder access'));
+        await tester.pumpAndSettle();
+        expect(controller.retries, 0);
+      }
+      await tester.tap(find.text('Open image'));
+      await tester.pumpAndSettle();
+      expect(answers, hasLength(1));
+      await tester.tap(find.text('Allow folder access'));
+      await tester.pumpAndSettle();
+      expect(controller.retries, 1);
+    },
+  );
+
+  testWidgets('ignores an old grant even after A to B to A', (tester) async {
     final controller = FolderController(deniedFolders: {'/photos'});
     final picker = Completer<String?>();
+    var prompts = 0;
     await _pump(
       tester,
       controller,
       filePicker: () async => XFile('/photos/one.jpg'),
-      directoryPicker: (_) => picker.future,
+      directoryPicker: (_) {
+        prompts++;
+        return picker.future;
+      },
     );
     await tester.tap(find.text('Open image'));
+    await tester.pumpAndSettle();
+    final dynamic screen = tester.state(find.byType(ViewerScreen));
+    await tester.tap(find.text('Allow folder access'));
     await tester.pump();
-    await tester.pump();
-    final openButton = tester.widget<TextButton>(
-      find.widgetWithText(TextButton, 'Open image'),
-    );
-    expect(openButton.onPressed, isNull);
+    expect(prompts, 1);
+    await screen.requestFolder();
+    expect(prompts, 1);
     await controller.open('/other/two.jpg');
+    await controller.open('/photos/one.jpg');
     picker.complete('/photos');
     await tester.pumpAndSettle();
-    expect(controller.currentPath, '/other/two.jpg');
     expect(controller.retries, 0);
   });
 

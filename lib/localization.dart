@@ -37,7 +37,7 @@ String tr(BuildContext context, String text) {
     'Previous image': '前の画像',
     'Next image': '次の画像',
     'Allow': '許可',
-    'Allow access to this folder to show previous and next images. Choosing a parent folder, such as Pictures, also allows the folders inside it.': 'このフォルダーの前後の画像を表示するため、アクセスを許可してください。「ピクチャ」など上位のフォルダーを選ぶと、その中のフォルダーもまとめて許可されます。',
+    'Allow access to this folder to show previous and next images.': '前後の画像を表示するため、このフォルダーへのアクセスを許可してください。',
     'Open image': '画像を開く',
     'Toggle inspector': 'インスペクターの表示切替',
     'View': '表示',
@@ -120,8 +120,16 @@ String tr(BuildContext context, String text) {
     'Verification unavailable because the file could not be read.':
         'ファイルを読み込めなかったため検証できません。',
     'Online verification in progress…': 'オンライン検証中…',
-    'Access to this folder is not allowed, so previous and next images are unavailable. Open the image again to be asked again.':
-        'フォルダーへのアクセスが許可されていないため、前後の画像は表示できません。画像を開き直すと再度確認します。',
+    'This photo only.': 'この写真のみ',
+    'Retry listing images': '画像の一覧を再取得',
+    'Allow folder access': 'フォルダーを許可',
+    'Choose an image from this folder': 'このフォルダーから画像を選択',
+    'No supported images in this folder.': 'このフォルダーに対応する画像がありません。',
+    'Previous': '前へ',
+    'Next': '次へ',
+    'Info': '情報',
+    'More': 'その他',
+    'Privacy and attribution': 'プライバシーと帰属表示',
     'Drop one image file; folders and multiple files are not supported.':
         '画像ファイルを1つドロップしてください。フォルダーや複数ファイルには対応していません。',
     'Settings version is unsupported; the original file will be preserved.':

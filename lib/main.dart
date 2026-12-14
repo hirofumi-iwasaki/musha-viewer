@@ -11,6 +11,8 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'app_information.dart';
+import 'mobile_viewer.dart';
 import 'directory_navigation.dart';
 import 'filmstrip.dart';
 import 'finder_open.dart';
@@ -352,6 +354,7 @@ class ViewerScreen extends StatefulWidget {
     this.finder,
     this.directoryPicker,
     this.filePicker,
+    this.mobileLayout,
   });
   final ViewerController controller;
   final FullScreenController? fullScreen;
@@ -359,6 +362,8 @@ class ViewerScreen extends StatefulWidget {
   final SettingsStore? settings;
   final Future<String?> Function(String? initialDirectory)? directoryPicker;
   final Future<XFile?> Function()? filePicker;
+  // Let tests exercise the touch layout without a platform file picker.
+  final bool? mobileLayout;
   @override
   State<ViewerScreen> createState() => _ViewerScreenState();
 }
@@ -368,9 +373,25 @@ String? dropRejection(List<DropItem> files) =>
     ? 'Drop one image file; folders and multiple files are not supported.'
     : null;
 
-enum _ViewAction { fullScreen, filmstrip }
+enum _ViewAction {
+  fullScreen,
+  filmstrip,
+  fit,
+  actual,
+  allowFolder,
+  retryFolder,
+  information,
+}
 
-class _ViewerScreenState extends State<ViewerScreen> {
+class _ViewerScreenState extends State<ViewerScreen>
+    with WidgetsBindingObserver {
+  bool get mobile => widget.mobileLayout ?? !isDesktop;
+  bool? _mobileInfoOpen;
+  Drag? _sheetDrag;
+
+  @override
+  void didHaveMemoryPressure() => widget.controller.discardPrefetch();
+
   late final FullScreenController fullScreen =
       widget.fullScreen ?? FullScreenController(nativeWindow: false);
   FinderOpenBridge? get finder => widget.finder;
@@ -385,6 +406,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     wasFullScreen = full;
     fullScreen.addListener(_fullScreenChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -448,14 +470,9 @@ class _ViewerScreenState extends State<ViewerScreen> {
     }
   }
 
-  Future<void> _openExternal(String path) =>
-      _openSelected(path, ++selection, explicit: true);
+  Future<void> _openExternal(String path) => _openSelected(path, ++selection);
 
-  Future<void> _openSelected(
-    String path,
-    int request, {
-    required bool explicit,
-  }) async {
+  Future<void> _openSelected(String path, int request) async {
     if (picking) await _pickerClosed!.future;
     if (!mounted || request != selection) return;
     if (!isSupportedImagePath(SourceAccess.forId(path).displayName(path))) {
@@ -463,12 +480,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
       return;
     }
     _resetPreview();
-    final open = widget.controller.open(path);
-    if (explicit) {
-      await Future.wait([open, _requestFolderIfNeeded(path, request)]);
-    } else {
-      await open;
-    }
+    await widget.controller.open(path);
   }
 
   void _selectTile(String path, int generation) {
@@ -478,7 +490,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
         !c.directoryEntries.any((entry) => entry.id == path)) {
       return;
     }
-    unawaited(_openSelected(path, ++selection, explicit: false));
+    unawaited(_openSelected(path, ++selection));
   }
 
   final transformation = TransformationController();
@@ -507,41 +519,111 @@ class _ViewerScreenState extends State<ViewerScreen> {
       );
 
   static const _folderAccessMessage =
-      'Allow access to this folder to show previous and next images. '
-      'Choosing a parent folder, such as Pictures, also allows the folders inside it.';
+      'Allow access to this folder to show previous and next images.';
 
-  /// After an explicit open, asks once for the image's folder when it cannot
-  /// be read. Granted folders are remembered, so this does not repeat for the
-  /// same folder or folders inside a granted one.
-  Future<void> _requestFolderIfNeeded(String path, int request) async {
+  bool get canRequestFolder =>
+      !picking &&
+      widget.controller.directoryNeedsPermission &&
+      (widget.directoryPicker != null || FolderAccess.canRequest) &&
+      widget.controller.currentPath != null;
+
+  bool get canRetryFolder =>
+      !picking &&
+      widget.controller.directoryState == DirectoryStatus.failed &&
+      widget.controller.currentPath != null;
+
+  void retryFolder() {
+    if (canRetryFolder) unawaited(widget.controller.retryDirectory());
+  }
+
+  Future<void> requestFolder() async {
+    if (!canRequestFolder) return;
     final controller = widget.controller;
-    await controller.waitForDirectoryDiscovery();
-    if (!mounted ||
-        request != selection ||
-        controller.currentPath != path ||
-        !controller.directoryNeedsPermission) {
-      return;
-    }
+    final path = controller.currentPath!;
+    final request = selection;
+    final generation = controller.selectionGeneration;
     final parent = SourceAccess.forId(path).parentOf(path);
     if (parent == null) return;
+    bool current() =>
+        mounted &&
+        request == selection &&
+        generation == controller.selectionGeneration &&
+        controller.currentPath == path;
     _beginPicker();
+    String? candidate;
     try {
-      final granted = await _selectDirectory(parent);
-      if (granted == null ||
-          !mounted ||
-          request != selection ||
-          controller.currentPath != path ||
-          !folderCovers(granted, parent)) {
+      candidate = await _selectDirectory(parent);
+      if (candidate == null) return;
+      final native =
+          widget.directoryPicker == null && FolderAccess.usesNativeGrants;
+      if (native) {
+        final granted = await FolderAccess.confirm(candidate, current);
+        candidate = null;
+        if (!granted || !current()) return;
+      } else if (!current()) {
+        return;
+      } else if (isDocumentPortalPath(path)) {
+        // The portal path does not identify a file in the chosen folder.
+        // Let the user choose the image explicitly instead of matching names.
+        final files = <String>[];
+        await for (final entity in Directory(
+          candidate,
+        ).list(followLinks: false)) {
+          if (entity is File && isSupportedImagePath(entity.path)) {
+            files.add(entity.path);
+          }
+        }
+        if (!mounted || !current()) return;
+        files.sort(naturalFilenameCompare);
+        final chosen = await showDialog<String>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(tr(context, 'Choose an image from this folder')),
+            content: files.isEmpty
+                ? Text(tr(context, 'No supported images in this folder.'))
+                : SizedBox(
+                    width: 460,
+                    height: 360,
+                    child: ListView.builder(
+                      itemCount: files.length,
+                      itemBuilder: (context, i) => ListTile(
+                        onTap: () => Navigator.pop(context, files[i]),
+                        title: Text(basename(files[i])),
+                      ),
+                    ),
+                  ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(
+                  MaterialLocalizations.of(context).cancelButtonLabel,
+                ),
+              ),
+            ],
+          ),
+        );
+        if (chosen != null && current()) {
+          unawaited(_openSelected(chosen, ++selection));
+        }
+        return;
+      } else if (!folderCovers(candidate, parent)) {
         return;
       }
       await controller.retryDirectory();
     } catch (error) {
-      if (mounted && request == selection && controller.currentPath == path) {
+      if (mounted && current()) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(tr(context, 'Could not open folder: $error'))),
         );
       }
     } finally {
+      if (candidate != null &&
+          widget.directoryPicker == null &&
+          FolderAccess.usesNativeGrants) {
+        try {
+          await FolderAccess.discard(candidate);
+        } catch (_) {}
+      }
       _endPicker();
     }
   }
@@ -658,7 +740,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
         }
       }
       if (!mounted || request != selection) return;
-      await _openSelected(item.path, request, explicit: true);
+      await _openSelected(item.path, request);
     } catch (error) {
       if (mounted && request == selection) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -678,10 +760,12 @@ class _ViewerScreenState extends State<ViewerScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     finder?.dispose();
     _pickerClosed?.complete();
     fullScreen.removeListener(_fullScreenChanged);
     if (widget.fullScreen == null) fullScreen.dispose();
+    _sheetDrag?.cancel();
     exitFocus.dispose();
     viewerFocus.dispose();
     if (widget.settings == null) settings.dispose();
@@ -712,7 +796,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
                         })
                   : openFile(acceptedTypeGroups: [images])));
       if (file != null && mounted && request == selection) {
-        unawaited(_openSelected(file.path, request, explicit: true));
+        unawaited(_openSelected(file.path, request));
       }
     } catch (error) {
       if (mounted && request == selection) {
@@ -732,10 +816,27 @@ class _ViewerScreenState extends State<ViewerScreen> {
     listenable: Listenable.merge([widget.controller, settings]),
     builder: (context, _) {
       final c = widget.controller;
+      final size = MediaQuery.sizeOf(context);
+      final padding = MediaQuery.paddingOf(context);
+      final sheet =
+          mobile &&
+          MobileViewer.usesSheet(
+            Size(
+              size.width - padding.horizontal,
+              size.height - padding.vertical,
+            ),
+          );
+      if (mobile) _mobileInfoOpen ??= !sheet && settings.value.inspectorVisible;
+      final showingSheet = !full && sheet && _mobileInfoOpen == true;
       return PopScope(
-        canPop: !full,
+        canPop: !full && !showingSheet,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && full) unawaited(_setFullScreen(false));
+          if (didPop) return;
+          if (full) {
+            unawaited(_setFullScreen(false));
+          } else if (showingSheet) {
+            _setMobileInfo(false, sheet: true);
+          }
         },
         child: Focus(
           focusNode: viewerFocus,
@@ -748,6 +849,13 @@ class _ViewerScreenState extends State<ViewerScreen> {
               return KeyEventResult.ignored;
             }
             final key = event.logicalKey;
+            if (showingSheet) {
+              if (key == LogicalKeyboardKey.escape && event is KeyDownEvent) {
+                _setMobileInfo(false, sheet: true);
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            }
             if (event is KeyDownEvent) {
               if (full && key == LogicalKeyboardKey.escape) {
                 unawaited(_setFullScreen(false));
@@ -780,21 +888,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
           },
           child: Scaffold(
             backgroundColor: full ? Colors.black : null,
-            appBar: full
+            appBar: full || mobile
                 ? null
                 : AppBar(
-                    bottom: c.directoryStatus == null
-                        ? null
-                        : PreferredSize(
-                            preferredSize: const Size.fromHeight(36),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 8,
-                              ),
-                              child: Text(tr(context, c.directoryStatus!)),
-                            ),
-                          ),
+                    bottom: _directoryNotice(c),
                     title: Text(
                       c.name == null
                           ? 'Musha Viewer'
@@ -841,48 +938,13 @@ class _ViewerScreenState extends State<ViewerScreen> {
                               : Icons.view_sidebar,
                         ),
                       ),
-                      PopupMenuButton<Object>(
-                        tooltip: tr(context, 'View'),
-                        onSelected: (action) {
-                          if (action == _ViewAction.fullScreen) {
-                            unawaited(_setFullScreen(true));
-                            return;
-                          }
-                          setState(() {
-                            if (action == _ViewAction.filmstrip) {
-                              forceStrip = !stripVisible;
-                              settings.value.filmstripVisible = forceStrip;
-                            } else if (action is ThemeMode) {
-                              settings.value.theme = action;
-                            }
-                          });
-                          settings.changed();
-                        },
-                        itemBuilder: (_) => [
-                          PopupMenuItem(
-                            value: _ViewAction.fullScreen,
-                            child: Text(tr(context, 'Full screen')),
-                          ),
-                          CheckedPopupMenuItem(
-                            value: _ViewAction.filmstrip,
-                            checked: stripVisible,
-                            child: Text(tr(context, 'Filmstrip')),
-                          ),
-                          const PopupMenuDivider(),
-                          for (final mode in ThemeMode.values)
-                            CheckedPopupMenuItem(
-                              checked: settings.value.theme == mode,
-                              value: mode,
-                              child: Text(tr(context, mode.name)),
-                            ),
-                        ],
-                      ),
+                      _viewMenu(c),
                       SizedBox(width: compact ? 4 : 12),
                     ],
                   ),
             // Keep content clear of the home indicator and rounded corners.
             body: SafeArea(
-              top: full,
+              top: full || mobile,
               child: DropTarget(
                 onDragEntered: (_) => setState(() => dragging = true),
                 onDragExited: (_) => setState(() => dragging = false),
@@ -895,6 +957,14 @@ class _ViewerScreenState extends State<ViewerScreen> {
                     LayoutBuilder(
                       builder: (context, constraints) {
                         if (full) return _fullPreview(c);
+                        if (mobile) {
+                          return _mobileViewer(
+                            c,
+                            sheet,
+                            showingSheet,
+                            constraints.maxHeight < 480,
+                          );
+                        }
                         final preview = Column(
                           children: [
                             Expanded(child: _preview(c)),
@@ -937,10 +1007,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
                                           settings.changed();
                                         });
                                       },
-                                      // Wider on touch screens so it can be grabbed.
-                                      child: SizedBox(
-                                        width: isDesktop ? 8 : 20,
-                                      ),
+                                      child: const SizedBox(width: 8),
                                     ),
                                   ),
                                   SizedBox(
@@ -981,15 +1048,261 @@ class _ViewerScreenState extends State<ViewerScreen> {
     },
   );
 
+  PreferredSizeWidget? _directoryNotice(ViewerController c) {
+    final status = c.directoryStatus;
+    if (status == null && !canRequestFolder) return null;
+    return PreferredSize(
+      preferredSize: const Size.fromHeight(48),
+      child: SizedBox(
+        height: 48,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (status != null)
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text(
+                    tr(context, status),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            if (canRetryFolder)
+              IconButton(
+                tooltip: tr(context, 'Retry listing images'),
+                onPressed: retryFolder,
+                icon: const Icon(Icons.refresh),
+              ),
+            if (canRequestFolder)
+              Flexible(
+                child: TextButton(
+                  onPressed: requestFolder,
+                  child: Text(
+                    tr(context, 'Allow folder access'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _viewMenu(ViewerController c, {bool short = false}) =>
+      PopupMenuButton<Object>(
+        tooltip: tr(context, mobile ? 'More' : 'View'),
+        onSelected: (action) {
+          switch (action) {
+            case _ViewAction.fullScreen:
+              unawaited(_setFullScreen(true));
+            case _ViewAction.information:
+              unawaited(showAppInformation(context));
+            case _ViewAction.fit:
+              setState(_resetPreview);
+            case _ViewAction.actual:
+              unawaited(actualSize());
+            case _ViewAction.retryFolder:
+              retryFolder();
+            case _ViewAction.allowFolder:
+              unawaited(requestFolder());
+            case _ViewAction.filmstrip:
+              forceStrip = !stripVisible;
+              settings.value.filmstripVisible = forceStrip;
+              settings.changed();
+            case ThemeMode mode:
+              settings.value.theme = mode;
+              settings.changed();
+          }
+        },
+        itemBuilder: (_) => [
+          if (!mobile)
+            PopupMenuItem(
+              value: _ViewAction.fullScreen,
+              child: Text(tr(context, 'Full screen')),
+            ),
+          if (short && canRetryFolder)
+            PopupMenuItem(
+              value: _ViewAction.retryFolder,
+              child: Text(tr(context, 'Retry listing images')),
+            ),
+          if (short && canRequestFolder)
+            PopupMenuItem(
+              value: _ViewAction.allowFolder,
+              child: Text(tr(context, 'Allow folder access')),
+            ),
+          if (mobile && c.bytes != null) ...[
+            PopupMenuItem(
+              value: _ViewAction.fit,
+              child: Text(tr(context, 'Fit')),
+            ),
+            const PopupMenuItem(value: _ViewAction.actual, child: Text('100%')),
+          ],
+          CheckedPopupMenuItem(
+            value: _ViewAction.filmstrip,
+            checked: stripVisible,
+            child: Text(tr(context, 'Filmstrip')),
+          ),
+          const PopupMenuDivider(),
+          for (final mode in ThemeMode.values)
+            CheckedPopupMenuItem(
+              checked: settings.value.theme == mode,
+              value: mode,
+              child: Text(tr(context, mode.name)),
+            ),
+          const PopupMenuDivider(),
+          PopupMenuItem(
+            value: _ViewAction.information,
+            child: Text(tr(context, 'Privacy and attribution')),
+          ),
+        ],
+      );
+
+  void _setMobileInfo(bool open, {required bool sheet}) {
+    setState(() => _mobileInfoOpen = open);
+    if (!sheet) {
+      settings.value.inspectorVisible = open;
+      settings.changed();
+    }
+    if (!open) viewerFocus.requestFocus();
+  }
+
+  Widget _mobileViewer(
+    ViewerController c,
+    bool sheet,
+    bool showingSheet,
+    bool short,
+  ) {
+    final open = _mobileInfoOpen == true;
+    void close() => _setMobileInfo(false, sheet: true);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ExcludeFocus(
+          excluding: showingSheet,
+          child: MobileViewer(
+            preview: _preview(c),
+            filmstrip: stripVisible && c.directoryEntries.length > 1
+                ? Filmstrip(viewer: c, onSelect: _selectTile)
+                : null,
+            inspector: !sheet && open ? _inspector(c) : null,
+            name: c.name ?? 'Musha Viewer',
+            position: c.imageCount > 0 && c.currentIndex >= 0
+                ? '${c.currentIndex + 1} / ${c.imageCount}'
+                : null,
+            menu: _viewMenu(c, short: short),
+            onOpen: picking ? null : pick,
+            onPrevious: c.canPrevious && !picking
+                ? () => navigate(false)
+                : null,
+            onNext: c.canNext && !picking ? () => navigate(true) : null,
+            onInfo: () => _setMobileInfo(!open, sheet: sheet),
+            onFullScreen: () => _setFullScreen(true),
+            onGrant: canRequestFolder ? requestFolder : null,
+            onRetry: canRetryFolder ? retryFolder : null,
+            directoryStatus: c.directoryStatus,
+            inspectorWidth: settings.value.inspectorWidth,
+            onInspectorWidthChanged: (width) {
+              settings.value.inspectorWidth = width;
+              settings.changed();
+            },
+          ),
+        ),
+        if (showingSheet) ...[
+          ModalBarrier(
+            color: Colors.black45,
+            onDismiss: close,
+            semanticsLabel: MaterialLocalizations.of(context)
+                .modalBarrierDismissLabel,
+          ),
+          NotificationListener<DraggableScrollableNotification>(
+            onNotification: (event) {
+              if (event.extent <= event.minExtent &&
+                  event.shouldCloseOnMinExtent) {
+                close();
+              }
+              return false;
+            },
+            child: DraggableScrollableSheet(
+              initialChildSize: .55,
+              minChildSize: .25,
+              maxChildSize: .95,
+              builder: (context, scroll) => Material(
+                color: Theme.of(context).colorScheme.surfaceContainerLow,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(20),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        const SizedBox(width: 48),
+                        Expanded(
+                          child: GestureDetector(
+                            key: const Key('infoSheetHandle'),
+                            behavior: HitTestBehavior.opaque,
+                            // Use the list's own drag so a downward gesture
+                            // reaches the top of the content before closing.
+                            onVerticalDragStart: (details) {
+                              if (scroll.hasClients) {
+                                _sheetDrag = scroll.position.drag(
+                                  details,
+                                  () => _sheetDrag = null,
+                                );
+                              }
+                            },
+                            onVerticalDragUpdate: (details) =>
+                                _sheetDrag?.update(details),
+                            onVerticalDragEnd: (details) =>
+                                _sheetDrag?.end(details),
+                            onVerticalDragCancel: () => _sheetDrag?.cancel(),
+                            child: SizedBox(
+                              height: 48,
+                              child: Center(
+                                child: Container(
+                                  width: 40,
+                                  height: 4,
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .outline,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        CloseButton(onPressed: close),
+                      ],
+                    ),
+                    Expanded(child: _inspector(c, scroll: scroll)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   bool get shortSplit {
     final size = MediaQuery.sizeOf(context);
-    return isDesktop &&
+    return !mobile &&
         size.width < 650 &&
         settings.value.inspectorVisible &&
         (size.height -
                     kToolbarHeight -
                     MediaQuery.paddingOf(context).vertical -
-                    (widget.controller.directoryStatus == null ? 0 : 36)) *
+                    (widget.controller.directoryStatus == null &&
+                            !canRequestFolder
+                        ? 0
+                        : 48)) *
                 .58 <
             248;
   }
@@ -998,7 +1311,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
       settings.value.filmstripVisible && (!shortSplit || forceStrip);
 
   Widget _fullPreview(ViewerController c) {
-    final preview = _preview(c);
+    final preview = Semantics(
+      onDismiss: () => _setFullScreen(false),
+      child: _preview(c),
+    );
     return Column(
       children: [
         if (showExit || (c.bytes == null && !c.loading))
@@ -1019,12 +1335,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
     );
   }
 
-  /// Phones show the inspector as a bottom sheet instead of a split view.
   bool get inspectorAsSheet =>
-      (!isDesktop && MediaQuery.sizeOf(context).width < 650) ||
       (shortSplit &&
-          forceStrip &&
-          widget.controller.directoryEntries.length > 1);
+      forceStrip &&
+      widget.controller.directoryEntries.length > 1);
 
   /// Compact toolbar for narrow screens.
   bool get compact => MediaQuery.sizeOf(context).width < 600;
@@ -1039,8 +1353,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
       initialChildSize: .55,
       minChildSize: .25,
       maxChildSize: .95,
-      builder: (_, _) =>
-          ListenableBuilder(listenable: c, builder: (_, _) => _inspector(c)),
+      builder: (_, scroll) => ListenableBuilder(
+        listenable: c,
+        builder: (_, _) => _inspector(c, scroll: scroll),
+      ),
     ),
   );
 
@@ -1204,7 +1520,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
                   ),
                 ),
         ),
-        if (!full && c.bytes != null)
+        if (!full && !mobile && c.bytes != null)
           Positioned(
             right: 12,
             bottom: 12,
@@ -1250,7 +1566,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
     );
   }
 
-  Widget _inspector(ViewerController c) {
+  Widget _inspector(ViewerController c, {ScrollController? scroll}) {
     final entries = [...c.fileEntries, ...c.imageEntries, ...c.exifEntries];
     return Container(
       decoration: BoxDecoration(
@@ -1325,6 +1641,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
               ),
           ];
           return ListView.builder(
+            controller: scroll,
             padding: const EdgeInsets.all(16),
             itemCount: header.length + entries.length,
             itemBuilder: (context, index) {

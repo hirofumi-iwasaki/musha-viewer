@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Musha Viewer (Snap trial)
+Comment=Read-only image and metadata viewer
+Comment[ja]=閲覧専用の画像・メタデータビューアー
+Exec=musha-viewer-trial
+Icon=${SNAP}/meta/gui/icon.png
+Terminal=false
+Categories=Graphics;Viewer;Photography;
+StartupWMClass=org.musha.musha_viewer

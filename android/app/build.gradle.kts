@@ -6,6 +6,9 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// This ID is only for a debug-signed trial; the permanent Play ID is undecided.
+val playTrial = providers.gradleProperty("mushaPlayTrial").orNull == "true"
+
 android {
     namespace = "org.musha.musha_viewer"
     compileSdk = flutter.compileSdkVersion
@@ -17,7 +20,10 @@ android {
     }
 
     defaultConfig {
-        applicationId = "org.musha.musha_viewer"
+        applicationId = if (playTrial) "org.musha.musha_viewer.play" else "org.musha.musha_viewer"
+        if (playTrial) {
+            ndk { abiFilters += "arm64-v8a" }
+        }
         // Android 10 and later: scoped storage only, so the Storage Access
         // Framework is the single file access model.
         minSdk = 29
@@ -50,7 +56,8 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = if (playTrial) signingConfigs.getByName("debug")
+                else signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

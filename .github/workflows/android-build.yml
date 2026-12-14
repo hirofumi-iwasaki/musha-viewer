@@ -61,3 +61,22 @@ jobs:
           path: build/app/outputs/flutter-apk/app-*-release.apk
           if-no-files-found: error
           retention-days: 14
+      # A test candidate only. Never uses release keys or uploads to Play.
+      - name: Build trial Play bundle
+        env:
+          ORG_GRADLE_PROJECT_mushaPlayTrial: 'true'
+          MUSHA_ANDROID_ABIS: arm64-v8a
+        run: flutter build appbundle --release --target-platform android-arm64
+      - name: Download pinned bundletool
+        run: |
+          curl -fL --retry 3 -o "$RUNNER_TEMP/bundletool.jar" \
+            https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar
+          echo "378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584  $RUNNER_TEMP/bundletool.jar" | sha256sum --check -
+      - name: Validate trial bundle and generated splits
+        run: scripts/check-android-bundle.sh build/app/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/bundletool.jar"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: musha-viewer-play-trial-debug-signed
+          path: build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 14

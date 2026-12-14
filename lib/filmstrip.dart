@@ -72,7 +72,14 @@ class _FilmstripState extends State<Filmstrip> with WidgetsBindingObserver {
     _cache.clear();
     _orientations.clear();
     _metadata.clear();
-    _attempted.clear();
+    // Do not refill all discarded thumbnails on the very next frame.
+    // A changed selection or a scroll will populate visible items again.
+    _wanted.clear();
+    for (final index in _previousWanted) {
+      if (index < widget.viewer.directoryEntries.length) {
+        _attempted.add(_key(widget.viewer.directoryEntries[index]));
+      }
+    }
     if (mounted) setState(() {});
   }
 

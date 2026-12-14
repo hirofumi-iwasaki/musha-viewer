@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import 'c2pa.dart';
 import 'directory_navigation.dart';
+import 'folder_access.dart';
 import 'image_format.dart';
 import 'native_preview.dart';
 import 'raw_metadata.dart';
@@ -244,6 +245,8 @@ Future<({int width, int height})> _validatePreview(Uint8List data) async {
   }
 }
 
+enum DirectoryStatus { checking, available, needsPermission, failed }
+
 class ViewerController extends ChangeNotifier {
   ViewerController(this.service);
   final ViewerService service;
@@ -258,14 +261,18 @@ class ViewerController extends ChangeNotifier {
   int get directoryGeneration => _directoryGeneration;
   final Map<String, Future<_CachedPreview>> _previewLoads = {};
 
+  void discardPrefetch() {
+    _previewLoads.clear();
+    _previewCache.invalidate();
+  }
+
   void _clearDirectory() {
     _directory = null;
     _directoryEntries = const [];
     _directoryById = const {};
-    _previewLoads.clear();
+    discardPrefetch();
     _directoryGeneration++;
     _directorySession++;
-    _previewCache.invalidate();
   }
 
   Future<({Uint8List bytes, int? orientation, int size, DateTime modified})?>
@@ -332,11 +339,17 @@ class ViewerController extends ChangeNotifier {
     await _directoryDiscovery;
   }
 
-  String? directoryStatus;
+  DirectoryStatus _directoryStatus = DirectoryStatus.checking;
+  DirectoryStatus get directoryState => _directoryStatus;
+  int get selectionGeneration => _session;
   String? get currentPath => _currentPath;
-  bool get directoryNeedsPermission => directoryStatus == _directoryAccessError;
-  static const _directoryAccessError =
-      'Access to this folder is not allowed, so previous and next images are unavailable. Open the image again to be asked again.';
+  bool get directoryNeedsPermission =>
+      _directoryStatus == DirectoryStatus.needsPermission;
+  String? get directoryStatus => switch (_directoryStatus) {
+    DirectoryStatus.needsPermission => 'This photo only.',
+    DirectoryStatus.failed => 'Could not list images in this folder.',
+    _ => null,
+  };
   bool get c2paVisibility =>
       c2paResult != null &&
           c2paResult!['status'] != 'absent' &&
@@ -354,6 +367,7 @@ class ViewerController extends ChangeNotifier {
     final path = _currentPath;
     if (path == null) return;
     _clearDirectory();
+    _directoryStatus = DirectoryStatus.checking;
     notifyListeners();
     final request = ++_directorySession;
     final discovery = _discoverDirectory(path, _session, request);
@@ -375,13 +389,20 @@ class ViewerController extends ChangeNotifier {
           'Image not present in accessible folder',
         );
       }
+      // A document portal can expose a single file in a synthetic directory.
+      // That directory is not evidence that its original parent is accessible.
+      if (isDocumentPortalPath(path) && entries.length == 1) {
+        _directoryStatus = DirectoryStatus.needsPermission;
+        notifyListeners();
+        return;
+      }
       _directory = directory;
       _directoryById = {for (final entry in entries) entry.id: entry};
       _directoryEntries = List.unmodifiable(
         directory.paths.map((id) => _directoryById[id]!),
       );
       _directoryGeneration++;
-      directoryStatus = null;
+      _directoryStatus = DirectoryStatus.available;
       notifyListeners();
       _prefetch();
     } catch (error) {
@@ -390,12 +411,11 @@ class ViewerController extends ChangeNotifier {
       // Missing files and I/O errors must never trigger the folder picker.
       final denied =
           error is PlatformException && error.code == 'folder_denied' ||
-          (Platform.isMacOS || Platform.isIOS) &&
-              error is FileSystemException &&
+          error is FileSystemException &&
               const {1, 13}.contains(error.osError?.errorCode);
-      directoryStatus = denied
-          ? _directoryAccessError
-          : 'Could not list images in this folder.';
+      _directoryStatus = denied
+          ? DirectoryStatus.needsPermission
+          : DirectoryStatus.failed;
       notifyListeners();
     }
   }
@@ -557,7 +577,9 @@ class ViewerController extends ChangeNotifier {
     onlineVerifying = false;
     _onlineBytes = null;
     c2paStatus = 'Verifying…';
-    directoryStatus = null;
+    _directoryStatus = _directory == null
+        ? DirectoryStatus.checking
+        : DirectoryStatus.available;
     notifyListeners();
     var cached = _previewCache.get(path);
     final pending = _previewLoads[path];

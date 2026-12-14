@@ -92,7 +92,7 @@ jobs:
           flutter analyze
           cargo test --locked --manifest-path native/c2pa/Cargo.toml
       - name: Build
-        run: flutter build linux --release
+        run: flutter build linux --release --dart-define=MUSHA_CHANNEL=github
       - name: Test Flutter and native FFI
         run: flutter test
       - name: Validate and package

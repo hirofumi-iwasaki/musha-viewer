@@ -79,7 +79,7 @@ void main() {
       await tester.pumpAndSettle();
       await Future.wait([first, last]);
       expect(controller.opened, ['/two/写真 2.nef']);
-      expect(prompts, hasLength(1));
+      expect(prompts, isEmpty);
       finder.reject();
       await tester.pump();
       expect(
@@ -116,7 +116,14 @@ void main() {
       expect(find.byType(SnackBar), findsNothing);
       await tester.tap(find.byTooltip('View'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Filmstrip'));
+      await tester.tap(
+        find.ancestor(
+          of: find.text('Filmstrip'),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is CheckedPopupMenuItem,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.byType(Filmstrip), findsNothing);
       expect(settings.value.filmstripVisible, isFalse);

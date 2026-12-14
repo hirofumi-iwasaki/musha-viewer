@@ -5,12 +5,9 @@ import 'package:flutter/services.dart';
 
 /// Folder read access for adjacent-image navigation.
 ///
-/// On macOS and iOS the system grants only the opened file. The native side
-/// asks for its folder with the system picker and remembers the grant as a
-/// read-only bookmark, so a folder (and every folder inside it) is asked for
-/// at most once across launches. Android does the same with persisted Storage
-/// Access Framework tree permissions. Windows and Linux have no such
-/// restriction; there a folder picker is shown only when listing fails.
+/// Native platforms use a temporary candidate and only persist it after the
+/// caller confirms the original selection is still current. Snap may use a
+/// portal folder picker. All picker requests require an explicit user action.
 class FolderAccess {
   static const _channel = MethodChannel('musha_viewer/folder_access');
 
@@ -26,8 +23,7 @@ class FolderAccess {
     } catch (_) {}
   }
 
-  /// Asks the user to grant [initialDirectory] (or a folder containing it).
-  /// Returns the granted folder, or null when cancelled.
+  /// Returns a temporary candidate token on native platforms, or a path.
   static Future<String?> request(
     String? initialDirectory, {
     String? message,
@@ -45,6 +41,26 @@ class FolderAccess {
       'prompt': prompt,
     });
   }
+
+  /// A first acceptance prepares only temporary access. Confirm the same
+  /// selection again before saving a bookmark or permanent tree grant.
+  static Future<bool> confirm(String token, bool Function() current) async {
+    if (!await _finish(token, accept: current())) return false;
+    return _finish(token, accept: current());
+  }
+
+  static Future<bool> discard(String token) => _finish(token, accept: false);
+
+  static Future<bool> _finish(String token, {required bool accept}) async =>
+      await _channel.invokeMethod<bool>('finishFolderAccess', {
+        'token': token,
+        'accept': accept,
+      }) ??
+      false;
+
+  static bool get canRequest =>
+      usesNativeGrants ||
+      (Platform.isLinux && Platform.environment.containsKey('SNAP'));
 }
 
 /// Opening files and reporting cloud availability on mobile platforms, where
@@ -69,8 +85,8 @@ class DocumentPicker {
 
 /// Whether granting [granted] gives access to [directory].
 ///
-/// Platform URIs (Android `content://`) are matched by the native side, which
-/// returns the covered folder itself. On Windows paths are compared without
+/// The native provider checks Android content URIs. This fallback only
+/// accepts identical URIs. On Windows paths are compared without
 /// regard to case and with either separator.
 bool folderCovers(String granted, String directory, {bool? windows}) {
   if (granted.contains('://') || directory.contains('://')) {
@@ -97,3 +113,8 @@ bool folderCovers(String granted, String directory, {bool? windows}) {
   final prefix = root.endsWith(separator) ? root : '$root$separator';
   return target.startsWith(prefix);
 }
+
+/// A single-file portal export has a synthetic parent, not the source folder.
+bool isDocumentPortalPath(String path) =>
+    Platform.isLinux &&
+    RegExp(r'^/run/user/\d+/doc/[^/]+/[^/]+$').hasMatch(path);

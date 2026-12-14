@@ -3,7 +3,7 @@ name: macOS test build
 on:
   workflow_dispatch:
   push:
-    branches: [release/0.3.2]
+    branches: [release/0.4.0]
 
 permissions:
   contents: read

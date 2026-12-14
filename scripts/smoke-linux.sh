@@ -4,8 +4,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-tar -C "$tmp" -xzf dist/musha-viewer-linux-*.tar.gz
-dpkg-deb -x dist/musha-viewer_*_*.deb "$tmp/deb"
+case "$(uname -m)" in
+  x86_64) arch=x64; deb_arch=amd64 ;;
+  aarch64 | arm64) arch=arm64; deb_arch=arm64 ;;
+  *) echo "Unsupported architecture $(uname -m)" >&2; exit 1 ;;
+esac
+version="$(sed -n 's/^version: *\([0-9][0-9.]*\).*/\1/p' pubspec.yaml)"
+tar -C "$tmp" -xzf "dist/musha-viewer-linux-$arch.tar.gz"
+dpkg-deb -x "dist/musha-viewer_${version}_$deb_arch.deb" "$tmp/deb"
 for root in "$tmp/musha-viewer" "$tmp/deb/opt/musha-viewer"; do
   echo "Testing $root"
   XDG_CONFIG_HOME="$tmp/config" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a bash -eu -c '

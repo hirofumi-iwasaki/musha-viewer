@@ -80,6 +80,8 @@ jobs:
         run: flutter test
       - name: Validate and package
         run: scripts/package-linux.sh
+      - name: Check staged files for the Snap trial
+        run: scripts/package-snap-trial.sh
       - name: Launch both extracted packages under Xvfb
         run: scripts/smoke-linux.sh
       - uses: actions/upload-artifact@v7

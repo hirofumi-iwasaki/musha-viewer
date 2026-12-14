@@ -15,6 +15,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
+import java.util.UUID
 
 /**
  * Storage Access Framework access for the viewer.
@@ -29,6 +30,8 @@ class MainActivity : FlutterActivity() {
     private val main = Handler(Looper.getMainLooper())
     private var pending: MethodChannel.Result? = null
     private var pendingDocument: Uri? = null
+    private data class TreeCandidate(val token: String, val tree: Uri, val prepared: Boolean = false)
+    private var candidate: TreeCandidate? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -74,6 +77,36 @@ class MainActivity : FlutterActivity() {
                 }
                 startActivityForResult(intent, PICK_TREE)
             }
+            "finishFolderAccess" -> {
+                val token = call.argument<String>("token")
+                val accept = call.argument<Boolean>("accept") == true
+                val selected = candidate?.takeIf { it.token == token }
+                if (selected == null || !accept) {
+                    if (selected != null) candidate = null
+                    result.success(false)
+                } else if (!selected.prepared) {
+                    // The provider has verified the parent on the worker thread.
+                    // Hold only the temporary grant until Dart confirms again.
+                    candidate = selected.copy(prepared = true)
+                    result.success(true)
+                } else {
+                    candidate = null
+                    val persisted = try {
+                        contentResolver.takePersistableUriPermission(
+                            selected.tree, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        )
+                        contentResolver.persistedUriPermissions.any {
+                            it.uri == selected.tree && it.isReadPermission
+                        }
+                    } catch (_: SecurityException) {
+                        false
+                    }
+                    if (persisted) {
+                        try { trimPersistedTrees(selected.tree) } catch (_: SecurityException) { }
+                    }
+                    result.success(persisted)
+                }
+            }
             "isAvailableOffline" -> result.success(true)
             else -> result.notImplemented()
         }
@@ -108,25 +141,30 @@ class MainActivity : FlutterActivity() {
         }
         val document = pendingDocument
         pendingDocument = null
-        if (document != null && treeFolderFor(document, uri) == null) {
+        candidate = null
+        if (document == null) {
             result.success(null)
             return
         }
-        try {
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            trimPersistedTrees()
-        } catch (_: SecurityException) {
+        background(result) {
+            if (try { treeFolderFor(document, uri) == null } catch (_: Exception) { true }) {
+                null
+            } else {
+                val selected = TreeCandidate(UUID.randomUUID().toString(), uri)
+                // Method channel calls and this completion are serialized on the
+                // main thread; publish the candidate before returning its token.
+                selected
+            }
         }
-        // The Dart side asked for the folder of a document; report that
-        // document back when the chosen tree covers it, so it can retry.
-        result.success((document ?: uri).toString())
     }
 
     /** Keeps the number of persisted grants below the platform limit. */
-    private fun trimPersistedTrees() {
-        val grants = contentResolver.persistedUriPermissions.sortedBy { it.persistedTime }
+    private fun trimPersistedTrees(keep: Uri) {
+        val grants = contentResolver.persistedUriPermissions
+            .filter { it.isReadPermission && DocumentsContract.isTreeUri(it.uri) }
+            .sortedBy { it.persistedTime }
         val excess = grants.size - MAX_TREES
-        for (grant in grants.take(maxOf(0, excess))) {
+        for (grant in grants.filter { it.uri != keep }.take(maxOf(0, excess))) {
             contentResolver.releasePersistableUriPermission(grant.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
@@ -162,7 +200,12 @@ class MainActivity : FlutterActivity() {
             }
             main.post {
                 outcome.fold(
-                    { if (it === NotImplemented) result.notImplemented() else result.success(it) },
+                    {
+                        if (it is TreeCandidate) {
+                            candidate = it
+                            result.success(it.token)
+                        } else if (it === NotImplemented) result.notImplemented() else result.success(it)
+                    },
                     {
                         val code = if (it is SecurityException) "folder_denied" else "content_error"
                         result.error(code, it.message ?: it.toString(), null)
@@ -213,36 +256,62 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /**
-     * Finds the folder containing [document] inside a granted [tree], using
-     * path-like document IDs ("primary:Pictures/IMG_1.jpg"). Returns the
-     * folder's document ID, or null when the tree does not cover it.
-     */
+    /** Resolve a parent only from provider-supplied IDs, then verify that the
+     * original document is an immediate child. Document IDs are opaque. */
     private fun treeFolderFor(document: Uri, tree: Uri): String? {
-        if (document.authority != tree.authority) return null
+        if (document.authority != tree.authority || !DocumentsContract.isTreeUri(tree)) return null
         val documentId = try {
             DocumentsContract.getDocumentId(document)
         } catch (_: IllegalArgumentException) {
             return null
         }
-        val treeId = DocumentsContract.getTreeDocumentId(tree)
-        val slash = documentId.lastIndexOf('/')
-        val colon = documentId.indexOf(':')
-        val parentId = when {
-            slash >= 0 -> documentId.substring(0, slash)
-            colon >= 0 -> documentId.substring(0, colon + 1)
-            else -> return null
+        val treeId = try {
+            DocumentsContract.getTreeDocumentId(tree)
+        } catch (_: IllegalArgumentException) {
+            return null
         }
-        val covered = parentId == treeId ||
-            parentId.startsWith(if (treeId.endsWith(":") || treeId.endsWith("/")) treeId else "$treeId/")
-        return if (covered) parentId else null
+        // Directly selected parents work even for providers without findDocumentPath.
+        if (hasChild(tree, treeId, documentId)) return treeId
+        // Some providers can resolve a parent under an already granted ancestor.
+        // Never infer ancestry from a document ID's spelling.
+        val path = try {
+            DocumentsContract.findDocumentPath(
+                contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, documentId),
+            )?.path
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        val rootIndex = path.indexOf(treeId)
+        if (rootIndex < 0 || path.lastOrNull() != documentId || path.size - rootIndex < 2) return null
+        val parentId = path[path.size - 2]
+        return if (hasChild(tree, parentId, documentId)) parentId else null
+    }
+
+    private fun hasChild(tree: Uri, folderId: String, documentId: String): Boolean {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folderId)
+        return contentResolver.query(
+            children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null,
+        )?.use { cursor ->
+            var found = false
+            while (cursor.moveToNext()) {
+                if (cursor.getString(0) == documentId) {
+                    if (found) return@use false
+                    found = true
+                }
+            }
+            found
+        } ?: false
     }
 
     private fun siblings(uri: Uri): List<Map<String, String>> {
         val documentId = DocumentsContract.getDocumentId(uri)
         for (grant in contentResolver.persistedUriPermissions) {
             if (!grant.isReadPermission || !DocumentsContract.isTreeUri(grant.uri)) continue
-            val folderId = treeFolderFor(uri, grant.uri) ?: continue
+            val folderId = try {
+                treeFolderFor(uri, grant.uri)
+            } catch (_: SecurityException) {
+                null
+            } ?: continue
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(grant.uri, folderId)
             val entries = mutableListOf<Map<String, String>>()
             contentResolver.query(
@@ -264,7 +333,7 @@ class MainActivity : FlutterActivity() {
                     entries.add(mapOf("id" to child.toString(), "name" to name))
                 }
             } ?: continue
-            return entries
+            if (entries.count { it["id"] == uri.toString() } == 1) return entries
         }
         throw SecurityException("No folder permission covers this document")
     }

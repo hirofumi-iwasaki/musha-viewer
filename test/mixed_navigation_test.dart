@@ -127,6 +127,7 @@ void main() {
           originals[path] = Uint8List.fromList(content);
         }
       }
+      var switches = 0;
       for (final dir in folders) {
         final first = '${dir.path}${Platform.pathSeparator}image000.jpg';
         await controller.open(first);
@@ -158,33 +159,29 @@ void main() {
           before,
           reason: 'thumbnailSource must not extract original EXIF or verify',
         );
-        for (var i = 1; i < 60; i++) {
-          await controller.next();
-          expect(controller.currentIndex, i);
-          expect(
-            controller.bytes,
-            orderedEquals(previews[controller.currentPath]!),
-          );
-          expect(controller.c2paResult?['status'], controller.name);
-          expect(
-            service.verified[controller.name],
-            orderedEquals(originals[controller.currentPath]!),
-          );
-        }
-        for (var i = 58; i >= 0; i--) {
-          await controller.previous();
-          expect(controller.currentIndex, i);
-          expect(
-            controller.bytes,
-            orderedEquals(previews[controller.currentPath]!),
-          );
-          expect(controller.c2paResult?['status'], controller.name);
-          expect(
-            service.verified[controller.name],
-            orderedEquals(originals[controller.currentPath]!),
-          );
+        // One round trip plus a short second pass per folder.
+        for (final distance in [59, 16]) {
+          for (var step = 1; step <= distance * 2; step++) {
+            final forward = step <= distance;
+            await (forward ? controller.next() : controller.previous());
+            switches++;
+            expect(
+              controller.currentIndex,
+              forward ? step : distance * 2 - step,
+            );
+            expect(
+              controller.bytes,
+              orderedEquals(previews[controller.currentPath]!),
+            );
+            expect(controller.c2paResult?['status'], controller.name);
+            expect(
+              service.verified[controller.name],
+              orderedEquals(originals[controller.currentPath]!),
+            );
+          }
         }
       }
+      expect(switches, 600);
       // Delay a completed older selection's verification, then move repeatedly.
       await controller.open(controller.directoryEntries[11].id);
       service.delayedName = 'image012.jpg';

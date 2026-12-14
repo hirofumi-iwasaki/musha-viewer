@@ -69,6 +69,7 @@ class MainFlutterWindow: NSWindow {
 final class FolderAccess {
   private static let defaultsKey = "folderAccessBookmarks"
   private var active: [URL] = []
+  private var candidates: [String: (url: URL, requested: String, prepared: Bool)] = [:]
 
   func register(with messenger: FlutterBinaryMessenger, window: NSWindow) {
     let channel = FlutterMethodChannel(name: "musha_viewer/folder_access", binaryMessenger: messenger)
@@ -98,6 +99,14 @@ final class FolderAccess {
           prompt: args?["prompt"] as? String,
           window: window,
           result: result)
+      case "finishFolderAccess":
+        let args = call.arguments as? [String: Any]
+        guard let token = args?["token"] as? String,
+              let accept = args?["accept"] as? Bool else {
+          result(false)
+          return
+        }
+        result(self.finish(token: token, accept: accept))
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -114,12 +123,15 @@ final class FolderAccess {
       includingResourceValuesForKeys: nil, relativeTo: nil)
   }
 
-  private func activate(_ url: URL) {
+  @discardableResult
+  private func activate(_ url: URL) -> Bool {
     let path = url.standardizedFileURL.path
-    if active.contains(where: { $0.standardizedFileURL.path == path }) { return }
+    if active.contains(where: { $0.standardizedFileURL.path == path }) { return true }
     if url.startAccessingSecurityScopedResource() {
       active.append(url)
+      return true
     }
+    return false
   }
 
   /// Resolves the stored bookmarks, starts access for the rest of the process
@@ -130,10 +142,17 @@ final class FolderAccess {
     for data in storedBookmarks() {
       var stale = false
       guard let url = try? URL(
-        resolvingBookmarkData: data, options: [.withSecurityScope],
+        resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI],
         relativeTo: nil, bookmarkDataIsStale: &stale) else { continue }
-      activate(url)
-      let refreshed = stale ? (bookmark(for: url) ?? data) : data
+      let alreadyActive = active.contains { $0.standardizedFileURL.path == url.standardizedFileURL.path }
+      guard activate(url) else { continue }
+      guard let refreshed = stale ? bookmark(for: url) : data else {
+        if !alreadyActive {
+          url.stopAccessingSecurityScopedResource()
+          active.removeAll { $0.standardizedFileURL.path == url.standardizedFileURL.path }
+        }
+        continue
+      }
       if !paths.contains(url.standardizedFileURL.path) {
         kept.append(refreshed)
         paths.append(url.standardizedFileURL.path)
@@ -162,28 +181,18 @@ final class FolderAccess {
         result(nil)
         return
       }
-      if let initialDirectory = initialDirectory {
-        let selected = url.standardizedFileURL.pathComponents
-        let requested = URL(fileURLWithPath: initialDirectory, isDirectory: true).standardizedFileURL.pathComponents
-        guard requested.starts(with: selected) else {
-          result(nil)
-          return
-        }
+      guard let requested = initialDirectory, url.startAccessingSecurityScopedResource() else {
+        result(nil)
+        return
       }
-      self.activate(url)
-      if let added = self.bookmark(for: url) {
-        let path = url.standardizedFileURL.path
-        var bookmarks = self.storedBookmarks().filter { stored in
-          var stale = false
-          let existing = try? URL(
-            resolvingBookmarkData: stored, options: [.withSecurityScope, .withoutUI],
-            relativeTo: nil, bookmarkDataIsStale: &stale)
-          return existing?.standardizedFileURL.path != path
-        }
-        bookmarks.append(added)
-        UserDefaults.standard.set(bookmarks, forKey: Self.defaultsKey)
+      guard self.covers(url, requested: requested) else {
+        url.stopAccessingSecurityScopedResource()
+        result(nil)
+        return
       }
-      result(url.standardizedFileURL.path)
+      let token = UUID().uuidString
+      self.candidates[token] = (url, requested, false)
+      result(token)
     }
     if let window = window {
       panel.beginSheetModal(for: window, completionHandler: completion)
@@ -191,4 +200,42 @@ final class FolderAccess {
       completion(panel.runModal())
     }
   }
+
+  private func covers(_ url: URL, requested: String) -> Bool {
+    guard !requested.isEmpty else { return false }
+    let parentURL = URL(fileURLWithPath: requested, isDirectory: true)
+    guard (try? parentURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return false }
+    let selected = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+    let parent = parentURL.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+    return parent.starts(with: selected)
+  }
+
+  private func finish(token: String, accept: Bool) -> Bool {
+    guard let candidate = candidates[token] else { return false }
+    guard accept, covers(candidate.url, requested: candidate.requested) else {
+      candidates.removeValue(forKey: token)
+      candidate.url.stopAccessingSecurityScopedResource()
+      return false
+    }
+    if !candidate.prepared {
+      candidates[token] = (candidate.url, candidate.requested, true)
+      return true
+    }
+    candidates.removeValue(forKey: token)
+    defer { candidate.url.stopAccessingSecurityScopedResource() }
+    guard let added = bookmark(for: candidate.url) else { return false }
+    let path = candidate.url.standardizedFileURL.path
+    var bookmarks = storedBookmarks().filter { stored in
+      var stale = false
+      let existing = try? URL(
+        resolvingBookmarkData: stored, options: [.withSecurityScope, .withoutUI],
+        relativeTo: nil, bookmarkDataIsStale: &stale)
+      return existing?.standardizedFileURL.path != path
+    }
+    guard activate(candidate.url) else { return false }
+    bookmarks.append(added)
+    UserDefaults.standard.set(bookmarks, forKey: Self.defaultsKey)
+    return true
+  }
+
 }

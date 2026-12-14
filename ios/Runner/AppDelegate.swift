@@ -88,6 +88,7 @@ final class DocumentAccess: NSObject, UIDocumentPickerDelegate {
   private static let defaultsKey = "folderAccessBookmarks"
   private var activeFolders: [URL] = []
   private var activeFile: URL?
+  private var candidates: [String: (url: URL, requested: String, prepared: Bool)] = [:]
   private var pending: FlutterResult?
   private var pickingFolder = false
   private var requestedDirectory: String?
@@ -105,6 +106,13 @@ final class DocumentAccess: NSObject, UIDocumentPickerDelegate {
         result(self.restore())
       case "request":
         self.present(folder: true, initialDirectory: args?["initialDirectory"] as? String, extensions: [], result: result)
+      case "finishFolderAccess":
+        guard let token = args?["token"] as? String,
+              let accept = args?["accept"] as? Bool else {
+          result(false)
+          return
+        }
+        result(self.finish(token: token, accept: accept))
       case "openFile":
         self.present(folder: false, initialDirectory: nil, extensions: args?["extensions"] as? [String] ?? [], result: result)
       case "isAvailableOffline":
@@ -121,12 +129,15 @@ final class DocumentAccess: NSObject, UIDocumentPickerDelegate {
     UserDefaults.standard.array(forKey: Self.defaultsKey) as? [Data] ?? []
   }
 
-  private func activate(_ url: URL) {
+  @discardableResult
+  private func activate(_ url: URL) -> Bool {
     let path = url.standardizedFileURL.path
-    if activeFolders.contains(where: { $0.standardizedFileURL.path == path }) { return }
+    if activeFolders.contains(where: { $0.standardizedFileURL.path == path }) { return true }
     if url.startAccessingSecurityScopedResource() {
       activeFolders.append(url)
+      return true
     }
+    return false
   }
 
   private func restore() -> [String] {
@@ -134,11 +145,18 @@ final class DocumentAccess: NSObject, UIDocumentPickerDelegate {
     var paths: [String] = []
     for data in storedBookmarks() {
       var stale = false
-      guard let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) else {
+      guard let url = try? URL(resolvingBookmarkData: data, options: [.withoutUI], relativeTo: nil, bookmarkDataIsStale: &stale) else {
         continue
       }
-      activate(url)
-      let refreshed = stale ? ((try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)) ?? data) : data
+      let alreadyActive = activeFolders.contains { $0.standardizedFileURL.path == url.standardizedFileURL.path }
+      guard activate(url) else { continue }
+      guard let refreshed = stale ? (try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)) : data else {
+        if !alreadyActive {
+          url.stopAccessingSecurityScopedResource()
+          activeFolders.removeAll { $0.standardizedFileURL.path == url.standardizedFileURL.path }
+        }
+        continue
+      }
       let path = url.standardizedFileURL.path
       if !paths.contains(path) {
         kept.append(refreshed)
@@ -149,18 +167,41 @@ final class DocumentAccess: NSObject, UIDocumentPickerDelegate {
     return paths
   }
 
-  private func remember(_ url: URL) {
-    guard let added = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) else {
-      return
+  private func covers(_ url: URL, requested: String) -> Bool {
+    guard !requested.isEmpty else { return false }
+    let parentURL = URL(fileURLWithPath: requested, isDirectory: true)
+    guard (try? parentURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return false }
+    let selected = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+    let parent = parentURL.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+    return parent.starts(with: selected)
+  }
+
+  private func finish(token: String, accept: Bool) -> Bool {
+    guard let candidate = candidates[token] else { return false }
+    guard accept, covers(candidate.url, requested: candidate.requested) else {
+      candidates.removeValue(forKey: token)
+      candidate.url.stopAccessingSecurityScopedResource()
+      return false
     }
-    let path = url.standardizedFileURL.path
+    if !candidate.prepared {
+      candidates[token] = (candidate.url, candidate.requested, true)
+      return true
+    }
+    candidates.removeValue(forKey: token)
+    defer { candidate.url.stopAccessingSecurityScopedResource() }
+    guard let added = try? candidate.url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) else {
+      return false
+    }
+    let path = candidate.url.standardizedFileURL.path
     var bookmarks = storedBookmarks().filter { stored in
       var stale = false
       let existing = try? URL(resolvingBookmarkData: stored, options: [.withoutUI], relativeTo: nil, bookmarkDataIsStale: &stale)
       return existing?.standardizedFileURL.path != path
     }
+    guard activate(candidate.url) else { return false }
     bookmarks.append(added)
     UserDefaults.standard.set(bookmarks, forKey: Self.defaultsKey)
+    return true
   }
 
   // MARK: Picker
@@ -199,22 +240,25 @@ final class DocumentAccess: NSObject, UIDocumentPickerDelegate {
       return
     }
     if pickingFolder {
-      if let requestedDirectory = requestedDirectory {
-        let selected = url.standardizedFileURL.pathComponents
-        let requested = URL(fileURLWithPath: requestedDirectory, isDirectory: true).standardizedFileURL.pathComponents
-        guard requested.starts(with: selected) else {
-          result(nil)
-          return
-        }
+      guard let requested = requestedDirectory, url.startAccessingSecurityScopedResource() else {
+        result(nil)
+        return
       }
-      activate(url)
-      remember(url)
+      guard covers(url, requested: requested) else {
+        url.stopAccessingSecurityScopedResource()
+        result(nil)
+        return
+      }
+      let token = UUID().uuidString
+      candidates[token] = (url, requested, false)
+      result(token)
+      return
     } else {
       if let previous = activeFile, previous != url {
         previous.stopAccessingSecurityScopedResource()
         activeFile = nil
       }
-      if url.startAccessingSecurityScopedResource() {
+      if activeFile != url, url.startAccessingSecurityScopedResource() {
         activeFile = url
       }
     }

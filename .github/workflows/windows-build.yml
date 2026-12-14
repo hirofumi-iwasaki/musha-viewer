@@ -66,3 +66,12 @@ jobs:
           path: dist/musha-viewer-windows-x64.zip
           if-no-files-found: error
           retention-days: 14
+      - name: Build and inspect unsigned MSIX trial
+        shell: pwsh
+        run: scripts/pack-msix-trial.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: musha-viewer-windows-x64-unsigned-msix-trial
+          path: dist/musha-viewer-windows-x64-unsigned-trial.msix
+          if-no-files-found: error
+          retention-days: 14

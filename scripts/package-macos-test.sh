@@ -7,6 +7,7 @@ dylib="$app/Contents/Frameworks/libmusha_c2pa.dylib"
 test -d "$app"
 test -f "$exe"
 test -f "$dylib"
+plutil -lint "$app/Contents/Resources/PrivacyInfo.xcprivacy"
 for binary in "$exe" "$dylib"; do
   archs="$(lipo -archs "$binary")"
   echo "$binary: $archs"

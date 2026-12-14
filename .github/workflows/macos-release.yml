@@ -89,7 +89,7 @@ jobs:
           FLUTTER_XCODE_CODE_SIGNING_ALLOWED: 'YES'
         run: |
           flutter config --enable-macos-arm64-only
-          flutter build macos --release
+          flutter build macos --release --dart-define=MUSHA_CHANNEL=github
       - name: Test Flutter and native FFI
         run: |
           test -f native/c2pa/target/macos/libmusha_c2pa.dylib
