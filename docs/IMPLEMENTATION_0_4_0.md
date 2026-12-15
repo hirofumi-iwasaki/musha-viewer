@@ -15,6 +15,7 @@ Debian trixie x86-64 の `musha-viewer-dev` で Flutter 3.47.4、Dart 3.13.3、R
 
 ```sh
 scripts/cloud-run flutter pub get --offline --enforce-lockfile
+scripts/cloud-run python3 scripts/check-icons.py
 scripts/cloud-run flutter analyze --no-pub
 scripts/cloud-run python3 scripts/trust-list.py validate
 scripts/cloud-run python3 scripts/test-trust-list.py
@@ -43,7 +44,7 @@ scripts/cloud-run scripts/package-snap-trial.sh
 | Windows | ZIP と別に仮 ID `MushaViewer.Trial` で署名なし MSIX を生成。SDK で展開し、マニフェスト・DLL・データ・ライセンスを照合 | Partner Center の ID と版番号、署名、クリーン環境での導入・更新・削除 |
 | Linux | Ubuntu 26.04 x64・ARM64 で deb と tar.gz を展開し Xvfb で起動。別途 [Snap 試験](../snap/README.md) を用意 | Snapcraft、strict confinement 下のポータル、同名別画像、外部媒体、両 CPU の実機起動 |
 
-Snap の amd64 試作は core24 と Ubuntu 24.04 のライブラリを使用した。専用コンテナーに展開した `snap pack` で作成し、メタデータ、実行ファイル、ライブラリ、ライセンスを照合した。展開先から Xvfb で起動した際の SHA-256 は `359dd3b47bbb5a5b6be82a177b2de965b92ee44a408a669cfb6cadc92b848a1f`。Snapcraft でのレシピ実行と snapd による隔離環境の確認は残っている。
+Snap の amd64 試作は core24 と Ubuntu 24.04 のライブラリを使用した。専用コンテナーに展開した `snap pack` で作成し、メタデータ、実行ファイル、ライブラリ、ライセンス、アイコンを照合した。展開先から Xvfb で起動した際の SHA-256 は `cd591307ba28a8e02a4d281a03277969c1e09f5cb54af517575f92ed10e6c6fc`。Snapcraft でのレシピ実行と snapd による隔離環境の確認は残っている。
 
 試験用 AAB をローカルで作る場合は Android のビルド環境で次を実行する。bundletool 1.18.2 のハッシュは [CI](../.github/workflows/android-build.yml) に固定した。初回試験では Flutter が設定した ABI 一覧に ARM64 を追加した結果、一部の依存ライブラリだけが x86_64 と ARMv7 にも入っていた。試験用の ABI 一覧を ARM64 のみに置き換えた。
 
@@ -53,7 +54,9 @@ ORG_GRADLE_PROJECT_mushaPlayTrial=true MUSHA_ANDROID_ABIS=arm64-v8a \
 scripts/check-android-bundle.sh build/app/outputs/bundle/release/app-release.aab /path/to/bundletool.jar
 ```
 
-[アイコン候補](../assets/musha-viewer.svg)は `scripts/build-icons.sh` で各 OS のサイズに書き出す。iOS は不透明、ほかのランチャーは余白と丸みのある画像を使用。最終図案とストア掲載画像は未確定。
+v0.4.0 の[アプリアイコン](../assets/musha-viewer.svg)には、[Mushagaeshi.com](https://www.mushagaeshi.com/) の熊本城とロゴの配色をもとに、黒い天守と赤い日をファインダーで囲んだ図案を採用した。ロゴの「返」に合わせて左下の枠を赤にした。
+
+Inkscape と ImageMagick 7 のある環境で `scripts/build-icons.sh` を実行すると、SVG から各 OS 用の画像を生成できる。iOS は不透明な正方形、Android は円形マスクでも四隅が残る前景と単色の背景を使用する。デスクトップと従来の Android ランチャー向けには余白と丸みを付ける。Linux の配布物にはランチャー用に 512 px 版、ウィンドウ用に 128 px 版を同梱する。x64 の tar.gz と deb では Xvfb 上で実際のウィンドウから取得したアイコンが 128 px 版と全画素一致した。各 OS の実機での見え方とストア掲載用の画像は提出前に確認する。
 
 「プライバシーと帰属表示」に版、配布経路、[通信内容](PRIVACY.md)、Flutter・Rust・AVIF・C2PA の帰属表示を同梱。GitHub Release は `MUSHA_CHANNEL=github`、ビルド指定のない試験版は「ローカル / 開発用」と表示する。Rust の依存更新時は `scripts/cloud-run python3 scripts/build-mobile-licenses.py` で同梱版を再生成する。
 

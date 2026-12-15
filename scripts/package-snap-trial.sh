@@ -33,10 +33,11 @@ unsquashfs -no-progress -d "$tmp/snap" "$archive" >/dev/null
 for f in meta/snap.yaml musha_viewer lib/libapp.so lib/libmusha_c2pa.so Licenses/LICENSE Licenses/THIRD_PARTY_LICENSES/INDEX.md meta/gui/icon.png usr/share/applications/musha-viewer-trial.desktop; do
   test -f "$tmp/snap/$f" || { echo "Missing in snap: $f" >&2; exit 1; }
 done
-for f in musha_viewer lib/libapp.so lib/libmusha_c2pa.so data/flutter_assets/assets/rust-licenses.json.gz; do
+for f in musha_viewer lib/libapp.so lib/libmusha_c2pa.so data/window-icon.png data/flutter_assets/assets/rust-licenses.json.gz; do
   cmp "$bundle/$f" "$tmp/snap/$f"
 done
 test -x "$tmp/snap/musha_viewer"
+cmp "$bundle/org.musha.musha_viewer.png" "$tmp/snap/meta/gui/icon.png"
 test -s "$tmp/snap/usr/share/glib-2.0/schemas/gschemas.compiled"
 printf '%s\n' 'Snap contains the expected bundle files, desktop entry, icon, and licenses.'
 sha256sum "$archive"

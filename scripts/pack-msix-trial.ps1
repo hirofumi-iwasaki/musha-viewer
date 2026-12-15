@@ -31,7 +31,7 @@ try {
     if (-not (Test-Path (Join-Path $stage $item) -PathType Leaf)) { throw "Missing staged file: $item" }
   }
 
-  # Temporary logos from the existing icon; final Store artwork is undecided.
+  # Derive the MSIX logos from the same icon as the Windows executable.
   Add-Type -AssemblyName System.Drawing
   $icon = [System.Drawing.Icon]::new((Resolve-Path 'windows\runner\resources\app_icon.ico').Path, 256, 256)
   try {

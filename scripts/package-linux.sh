@@ -15,6 +15,7 @@ lib="$bundle/lib/libmusha_c2pa.so"
 test -x "$exe"
 test -f "$lib"
 test -f "$bundle/lib/libapp.so"
+cmp macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_128.png "$bundle/data/window-icon.png"
 for binary in "$exe" "$lib"; do
   machine="$(readelf -h "$binary" | awk -F: '/Machine/ {gsub(/^ +/, "", $2); print $2}')"
   echo "$binary: $machine"
@@ -34,8 +35,9 @@ mkdir -p "$staging/Licenses"
 cp -a "$bundle/." "$staging/"
 cp LICENSE THIRD_PARTY_NOTICES.md "$staging/Licenses/"
 python3 scripts/collect-native-licenses.py --output "$staging/Licenses/THIRD_PARTY_LICENSES"
-cp linux/packaging/org.musha.musha_viewer.desktop "$staging/"
-cp macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png "$staging/org.musha.musha_viewer.png"
+icon=macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png
+install -m 0644 linux/packaging/org.musha.musha_viewer.desktop "$staging/"
+install -m 0644 "$icon" "$staging/org.musha.musha_viewer.png"
 
 tarball="dist/musha-viewer-linux-$arch.tar.gz"
 tar -C dist/linux --owner=0 --group=0 -czf "$tarball" musha-viewer
@@ -49,8 +51,8 @@ mkdir -p "$deb_root/DEBIAN" "$deb_root/opt" "$deb_root/usr/bin" \
 cp -a "$staging" "$deb_root/opt/musha-viewer"
 rm "$deb_root/opt/musha-viewer/org.musha.musha_viewer.desktop" "$deb_root/opt/musha-viewer/org.musha.musha_viewer.png"
 ln -s /opt/musha-viewer/musha_viewer "$deb_root/usr/bin/musha-viewer"
-cp linux/packaging/org.musha.musha_viewer.desktop "$deb_root/usr/share/applications/"
-cp macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_512.png \
+install -m 0644 linux/packaging/org.musha.musha_viewer.desktop "$deb_root/usr/share/applications/"
+install -m 0644 "$icon" \
   "$deb_root/usr/share/icons/hicolor/512x512/apps/org.musha.musha_viewer.png"
 cp LICENSE "$deb_root/usr/share/doc/musha-viewer/copyright"
 installed_size="$(du -sk "$deb_root" | cut -f1)"
@@ -77,6 +79,8 @@ dpkg-deb --root-owner-group --build "$deb_root" "$deb"
 inspection="$(mktemp -d "${TMPDIR:-/tmp}/musha-linux.XXXXXX")"
 trap 'rm -rf "$inspection"' EXIT
 tar -C "$inspection" -xzf "$tarball"
+cmp "$icon" "$inspection/musha-viewer/org.musha.musha_viewer.png"
+dpkg-deb --fsys-tarfile "$deb" | tar -xOf - ./usr/share/icons/hicolor/512x512/apps/org.musha.musha_viewer.png | cmp "$icon" -
 test -x "$inspection/musha-viewer/musha_viewer"
 test -f "$inspection/musha-viewer/lib/libmusha_c2pa.so"
 test -f "$inspection/musha-viewer/Licenses/THIRD_PARTY_LICENSES/INDEX.md"

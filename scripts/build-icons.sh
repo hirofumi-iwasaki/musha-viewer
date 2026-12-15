@@ -22,4 +22,10 @@ done
 for spec in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
   magick "$tmp/tile.png" -resize "${spec#*:}" -strip "PNG32:android/app/src/main/res/mipmap-${spec%:*}/ic_launcher.png"
 done
+# Android adaptive icons use a 108 dp layer with a 66 dp diameter safe zone.
+# At 58 dp the four viewfinder corners fit inside that circle. Render at 4x.
+XDG_CONFIG_HOME="$tmp" XDG_CACHE_HOME="$tmp" inkscape assets/musha-viewer.svg \
+  --export-id=artwork --export-id-only --export-area-page --export-width=232 --export-filename="$tmp/artwork.png"
+magick "$tmp/artwork.png" -gravity center -background none -extent 432x432 -strip \
+  PNG32:android/app/src/main/res/drawable-xxxhdpi/ic_launcher_foreground.png
 magick "$tmp/tile.png" -strip -define icon:auto-resize=256,128,64,48,32,24,16 windows/runner/resources/app_icon.ico
